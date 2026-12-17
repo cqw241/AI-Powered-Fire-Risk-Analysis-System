@@ -295,8 +295,10 @@ def _build_request(
     schema_text = json.dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     contract_text = schema_text + (json.dumps(tools, sort_keys=True) if tools else "")
     run.schema_sha256 = sha256(contract_text.encode()).hexdigest()
-    response_format: dict[str, Any] = {"type": settings.qwen_response_format}
-    if settings.qwen_response_format == "json_schema":
+    fmt = settings.agent_native_format if tools else None
+    fmt = fmt or settings.qwen_response_format
+    response_format: dict[str, Any] = {"type": fmt}
+    if fmt == "json_schema":
         response_format["json_schema"] = {
             "name": "agent_turn" if contract is AgentTurn else "single_pass",
             "strict": True,
@@ -304,6 +306,11 @@ def _build_request(
         }
     else:
         prompt += "\n必须严格遵循以下 JSON Schema：\n" + schema_text
+        if fmt == "prompt":
+            prompt += (
+                "\n提交调查时只输出裸 JSON 对象，以 { 开始，以 } 结束，"
+                "禁止 Markdown 代码围栏和额外文字。"
+            )
     reference = catalog_reference(catalog)
     run.prompt_sha256 = sha256((prompt + "\n" + reference).encode()).hexdigest()
     content = [
@@ -322,11 +329,12 @@ def _build_request(
         "model": settings.qwen_model,
         "messages": messages,
         "max_tokens": settings.qwen_max_tokens,
-        "response_format": response_format,
         "stream": True,
         "stream_options": {"include_usage": True},
         **request_options(settings),
     }
+    if fmt != "prompt":
+        request["response_format"] = response_format
     if tools:
         request.update(tools=tools, tool_choice="auto")
     return request
@@ -337,6 +345,7 @@ async def _complete(
 ) -> tuple[str, dict[int, dict]]:
     parts: list[str] = []
     calls: dict[int, dict] = {}
+    fmt = request.get("response_format", {}).get("type", "prompt")
     started = None
     try:
         async with AsyncExitStack() as stack:
@@ -355,6 +364,7 @@ async def _complete(
                     attempt_id=run.attempt_id,
                     prompt_sha256=run.prompt_sha256,
                     schema_sha256=run.schema_sha256,
+                    response_format=fmt,
                     max_tokens=settings.qwen_max_tokens,
                 )
             )
@@ -379,8 +389,7 @@ async def _complete(
         status = exc.status_code
         if status in {400, 422}:
             raise ModelRequestError(
-                f"端点拒绝图像或结构化请求参数（{settings.qwen_response_format}，HTTP {status}），"
-                "请核对端点协议和模型配置。",
+                f"端点拒绝图像或结构化请求参数（{fmt}，HTTP {status}），请核对端点协议和模型配置。",
                 reason="protocol_rejected",
             ) from exc
         raise ModelRequestError(

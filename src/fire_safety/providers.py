@@ -4,11 +4,18 @@ import json
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal
+from typing import Literal, NamedTuple, get_args
 
-from fire_safety.settings import Settings
+from fire_safety.settings import NativeFormat, Settings
 
 Protocol = Literal["off", "structured", "native"]
+
+
+class Capability(NamedTuple):
+    protocol: Protocol
+    response_format: NativeFormat
+
+
 METHOD_NAMES = {
     "llamacpp": "Llama.cpp",
     "dashscope": "阿里云百炼",
@@ -51,24 +58,47 @@ def capability_path(settings: Settings) -> Path:
     return settings.agent_capability_dir / f"{digest}.json"
 
 
+def _configured(settings: Settings, protocol: Protocol) -> Capability:
+    if protocol == "native" and settings.agent_native_format:
+        return Capability(protocol, settings.agent_native_format)
+    return Capability(protocol, settings.qwen_response_format)
+
+
 def record_capability(settings: Settings, protocol: Protocol) -> None:
     path = capability_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile("w", dir=path.parent, delete_on_close=False, encoding="utf8") as tmp:
-        json.dump(protocol, tmp)
+        json.dump(_configured(settings, protocol)._asdict(), tmp)
         tmp.close()
         Path(tmp.name).replace(path)
 
 
-def select_protocol(settings: Settings) -> Protocol:
+def select_capability(settings: Settings) -> Capability:
+    """Resolve once per investigation. Never mix an unverified override into auto."""
+    off = _configured(settings, "off")
     if settings.agent_max_requests == 1 or not settings.agent_max_crops:
-        return "off"
+        return off
     if settings.agent_protocol != "auto":
-        return settings.agent_protocol
+        return _configured(settings, settings.agent_protocol)
     if settings.analysis_mode == "single_pass":
-        return "off"
+        return off
     try:
         verified = json.loads(capability_path(settings).read_text(encoding="utf8"))
     except (OSError, ValueError):
-        return "off"
-    return verified if verified in ("native", "structured") else "off"
+        return off
+    # Legacy probes always sent the base response format included in the cache key.
+    if verified in ("native", "structured"):
+        verified = {"protocol": verified, "response_format": settings.qwen_response_format}
+    if not isinstance(verified, dict) or verified.keys() != {"protocol", "response_format"}:
+        return off
+    fmt = verified["response_format"]
+    if verified["protocol"] == "structured" and fmt == settings.qwen_response_format:
+        return Capability("structured", fmt)
+    if verified["protocol"] == "native" and fmt in get_args(NativeFormat):
+        if settings.agent_native_format in (None, fmt):
+            return Capability("native", fmt)
+    return off
+
+
+def select_protocol(settings: Settings) -> Protocol:
+    return select_capability(settings).protocol

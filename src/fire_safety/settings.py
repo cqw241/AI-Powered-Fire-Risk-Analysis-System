@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from fire_safety import PROJECT_ROOT
 
+NativeFormat = Literal["json_schema", "json_object", "prompt"]
+
 
 class Settings(BaseSettings):
     """Runtime settings loaded from environment variables and an optional .env file."""
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
     # Legacy switch only. New configurations declare endpoint capabilities.
     analysis_mode: Literal["single_pass", "agent"] | None = None
     agent_protocol: Literal["auto", "off", "structured", "native"] = "auto"
+    agent_native_format: NativeFormat | None = None
     agent_max_requests: int = Field(default=4, ge=1)
     agent_max_crops: int = Field(default=4, ge=0)
     agent_capability_dir: Path = PROJECT_ROOT / ".agent-capabilities"

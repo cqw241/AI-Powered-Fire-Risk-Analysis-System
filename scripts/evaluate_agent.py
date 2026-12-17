@@ -102,6 +102,7 @@ async def evaluate(modes, dev, focus):
                         scene=scene,
                         mode=mode,
                         protocol=run.protocol,
+                        response_formats=[a["response_format"] for a in run.attempts],
                         status=result.status,
                         codes=codes,
                         penalties=penalties,

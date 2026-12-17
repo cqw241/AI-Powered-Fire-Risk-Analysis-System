@@ -12,7 +12,12 @@ from fire_safety.events import Run
 from fire_safety.image import bbox_to_pixels
 from fire_safety.investigation import map_box
 from fire_safety.pipeline import analyze
-from fire_safety.providers import record_capability, select_protocol
+from fire_safety.providers import (
+    capability_path,
+    record_capability,
+    select_capability,
+    select_protocol,
+)
 from fire_safety.schemas import AgentTurn, CropArguments
 from fire_safety.settings import Settings
 from fire_safety.ui import render_loading_html, render_result_html
@@ -232,27 +237,66 @@ def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
     assert "test-vision-model" not in next(tmp_path.iterdir()).read_text()
 
 
-def test_probe_records_only_a_verified_round_trip(monkeypatch, tmp_path, turn):
+@pytest.fixture
+def probe(monkeypatch):
     monkeypatch.syspath_prepend(str(PROJECT_ROOT / "scripts"))
     import probe_agent
 
+    return probe_agent
+
+
+def test_probe_records_only_a_verified_round_trip(monkeypatch, tmp_path, turn, probe):
     cfg = settings("auto", agent_capability_dir=tmp_path)
-    monkeypatch.setattr(probe_agent, "get_settings", lambda: cfg)
+    monkeypatch.setattr(probe, "get_settings", lambda: cfg)
     turn["requests"][0]["bbox_1000"] = [500, 0, 1000, 1000]
     light = dict(turn, report=None)
-    report = dict(turn["report"], findings=[], regions=[], scene_summary="crop-1 红色圆形")
+    report = dict(turn["report"], findings=[], regions=[], scene_summary="局部视图 crop-1 红色圆形")
     final = dict(requests=[], report=report)
     stub = Stream(
         [light, final, light, dict(final, report=dict(report, scene_summary="crop-1 蓝圆"))]
     )
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kw: FakeClient(stub))
-    asyncio.run(probe_agent.main("structured"))
+    asyncio.run(probe.main("structured"))
     assert select_protocol(cfg) == "structured"
     assert len(stub.calls) == 2
     record_capability(cfg, "native")
     with pytest.raises(SystemExit, match="未通过"):
-        asyncio.run(probe_agent.main("structured"))
+        asyncio.run(probe.main("structured"))
     assert len(stub.calls) == 4 and select_protocol(cfg) == "native"
+
+
+def test_probe_tolerates_captions_but_rejects_ambiguous_answers(probe):
+    for summary in ("crop-1 红圆", "局部图 crop-1：红色圆形。", "在视图 crop-1 中可见一个红色的圆"):
+        assert probe.describes_red_circle(summary)
+    for summary in (
+        "crop-10 红圆",
+        "crop-1 不是红圆",
+        "crop-1 红方块",
+        "crop-1 蓝圆",
+        "crop-1 蓝色方形，crop-2 红色圆形",
+        "红色圆形",
+    ):
+        assert not probe.describes_red_circle(summary)
+
+
+def test_auto_rejects_incompatible_records_and_respects_explicit_settings(tmp_path):
+    cfg = settings("auto", agent_capability_dir=tmp_path)
+    path = capability_path(cfg)
+    path.write_text('"native"')
+    assert select_capability(cfg) == ("native", "json_schema")
+    override = cfg.model_copy(update={"agent_native_format": "prompt"})
+    assert select_protocol(override) == "off"
+    for record in (
+        {},
+        {"protocol": "structured", "response_format": "prompt"},
+        {"protocol": "native", "response_format": "unknown"},
+    ):
+        path.write_text(json.dumps(record))
+        assert select_protocol(cfg) == "off"
+    assert select_capability(override.model_copy(update={"agent_protocol": "native"})) == (
+        "native",
+        "prompt",
+    )
 
 
 def test_lightweight_turns_and_last_complete_checkpoint(monkeypatch, turn):
@@ -334,6 +378,54 @@ def native_run(monkeypatch, *streams, **kwargs):
 
 def crop_args(x=0):
     return json.dumps(dict(question="核实遮挡", bbox_1000=[x, 0, x + 200, 500]))
+
+
+@pytest.mark.parametrize("fmt", ["prompt", "json_object", "json_schema"])
+def test_native_probe_and_auto_reuse(monkeypatch, turn, tmp_path, probe, fmt):
+    cfg = settings("auto", agent_capability_dir=tmp_path)
+    monkeypatch.setattr(probe, "get_settings", lambda: cfg)
+    report = dict(turn["report"], findings=[], regions=[], scene_summary="crop-1 红色圆形")
+    args = json.dumps(dict(question="核实图形", bbox_1000=[500, 0, 1000, 1000]))
+    step = native_response({"tool_calls": [fragment(0, "a", args)]})
+    final = native_response({"content": json.dumps(report)}, finish="stop")
+    calls = install_native_streams(monkeypatch, step, final, step, final)
+    asyncio.run(probe.main("native", fmt))
+    assert json.loads(capability_path(cfg).read_text()) == {
+        "protocol": "native",
+        "response_format": fmt,
+    }
+    run = Run()
+    result = asyncio.run(
+        analyze(
+            prepared_image(), run=run, settings=cfg.model_copy(update={"agent_max_requests": 2})
+        )
+    )
+    assert not result.failure and len(result.tools) == 1 and run.protocol == "native"
+    assert [a["response_format"] for a in run.attempts] == [fmt, "json_schema"]
+    assert len(calls) == 4
+    for call in calls[:3]:
+        assert call["tool_choice"] == "auto"
+        if fmt == "prompt":
+            assert "response_format" not in call
+            prompt = call["messages"][0]["content"]
+            assert "裸 JSON" in prompt and "scene_summary" in prompt
+        else:
+            assert call["response_format"]["type"] == fmt
+    assert "tools" not in calls[-1] and calls[-1]["response_format"]["type"] == "json_schema"
+
+
+@pytest.mark.parametrize("malformed", ["fenced", "missing_field"])
+def test_prompt_format_still_validates_reports(monkeypatch, turn, malformed):
+    report = turn["report"]
+    if malformed == "missing_field":
+        del report["regions"]
+    text = json.dumps(report)
+    if malformed == "fenced":
+        text = "```json\n" + text + "\n```"
+    final = native_response({"content": text}, finish="stop")
+    result, run, calls = native_run(monkeypatch, final, agent_native_format="prompt")
+    assert len(calls) == 1 and "response_format" not in calls[0]
+    assert result.failure.reason == "schema_validation_failed"
 
 
 def test_native_ui_and_audit(monkeypatch, turn, tmp_path):

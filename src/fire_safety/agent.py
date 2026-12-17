@@ -15,7 +15,7 @@ from fire_safety.models import (
     Turn,
     request_turn,
 )
-from fire_safety.providers import select_protocol
+from fire_safety.providers import select_capability
 from fire_safety.risk_packs import RuleCatalog
 from fire_safety.schemas import Investigation, ToolResult
 from fire_safety.settings import Settings
@@ -81,7 +81,9 @@ async def execute(
 async def investigate(
     image: PreparedImage, settings: Settings, catalog: RuleCatalog, run: Run
 ) -> Investigation:
-    protocol = select_protocol(settings)
+    protocol, response_format = select_capability(settings)
+    if protocol == "native":
+        settings = settings.model_copy(update={"agent_native_format": response_format})
     run.protocol = protocol
     run.mode = "single_pass" if protocol == "off" else "agent"
     if (
