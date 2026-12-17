@@ -16,7 +16,7 @@ from fire_safety.image import (
     PreparedImage,
     prepare_image,
 )
-from fire_safety.investigation import VisualCleanupError, check_findings
+from fire_safety.investigation import check_findings
 from fire_safety.models import (
     InvalidModelOutputError,
     QwenConfigurationError,
@@ -28,6 +28,7 @@ from fire_safety.schemas import (
     AnalysisResult,
     AnalysisStatus,
     Failure,
+    FindingStatus,
     OriginalView,
 )
 from fire_safety.settings import Settings, get_settings
@@ -129,26 +130,16 @@ async def _investigate(
     if task and task.cancelling():
         raise asyncio.CancelledError
     with stage(POST_MODEL_STAGE):
-        ids = [finding.finding_id for finding in visual.findings]
-        if len(set(ids)) != len(ids):
-            return _error("response", "duplicate_finding", "视觉结果包含重复的 finding_id")
         run.emit("checking_evidence")
         coverage, retake = visual.coverage, list(visual.retake)
-        if coverage == "unreadable":
-            findings = []
-        else:
-            try:
-                findings = check_findings(visual, catalog, run)
-            except VisualCleanupError as exc:
-                return _error("response", "invalid_identity", str(exc))
-        uncertain = [f for f in findings if not any(e.certainty == "observed" for e in f.evidence)]
-        for item in uncertain:
-            retake.append(f"请补拍以核实「{item.title}」的可见依据。")
-        findings = [f for f in findings if f not in uncertain]
+        findings = [] if coverage == "unreadable" else check_findings(visual, catalog, run)
+        pending = [f for f in findings if f.status == FindingStatus.PENDING]
+        if not retake:
+            retake.extend(f"请补拍以核实「{item.title}」的可见依据。" for item in pending)
         if coverage != "sufficient" and not retake:
             retake.append("请补拍光线充足、主体清晰且包含周边环境的现场照片。")
 
-        if findings:
+        if any(f.status == FindingStatus.RISK for f in findings):
             status, message = AnalysisStatus.COMPLETED, None
         elif coverage in {"partial", "unreadable"} or retake:
             status = AnalysisStatus.NEEDS_EVIDENCE

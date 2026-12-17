@@ -42,74 +42,6 @@
           "title": "Text",
           "type": "string"
         },
-        "subject": {
-          "enum": [
-            "临时线路",
-            "人员通道",
-            "仓储区",
-            "其他",
-            "其他消防设施",
-            "出口",
-            "出口门",
-            "吸烟行为",
-            "喷头",
-            "固定线路",
-            "应急照明",
-            "插线板",
-            "救援开口",
-            "明火或热作业",
-            "消火栓",
-            "消防设施",
-            "消防设施标识",
-            "灭火器",
-            "灭火器指定位置",
-            "生产储存经营区",
-            "电动自行车或电池",
-            "电气设备",
-            "电气连接点",
-            "电线",
-            "疏散指示标志",
-            "疑似危险品",
-            "线缆出入口",
-            "车辆通道",
-            "配电箱",
-            "防火卷帘",
-            "防火门"
-          ],
-          "minLength": 1,
-          "title": "Subject",
-          "type": "string"
-        },
-        "condition": {
-          "enum": [
-            "其他",
-            "兼有寝具",
-            "兼有居住迹象",
-            "危险敷设",
-            "受阻",
-            "可见",
-            "固定障碍",
-            "存放风险",
-            "室内充电",
-            "开启或破损",
-            "异常",
-            "损伤或缺防护",
-            "损坏或停用",
-            "接近水源",
-            "热损伤",
-            "物理损伤",
-            "物理锁闭",
-            "直接级联",
-            "空置",
-            "紧邻可燃物",
-            "被阻止关闭",
-            "遮挡",
-            "遮挡或缺损"
-          ],
-          "minLength": 1,
-          "title": "Condition",
-          "type": "string"
-        },
         "certainty": {
           "enum": [
             "observed",
@@ -140,8 +72,6 @@
         "evidence_id",
         "view_id",
         "text",
-        "subject",
-        "condition",
         "certainty",
         "scope",
         "region_ids"
@@ -160,11 +90,6 @@
         "title": {
           "minLength": 1,
           "title": "Title",
-          "type": "string"
-        },
-        "description": {
-          "minLength": 1,
-          "title": "Description",
           "type": "string"
         },
         "risk_mechanism": {
@@ -202,7 +127,6 @@
       "required": [
         "finding_id",
         "title",
-        "description",
         "risk_mechanism",
         "risk_priority",
         "evidence",
@@ -255,21 +179,13 @@
       "additionalProperties": false,
       "properties": {
         "tool": {
-          "enum": [
-            "crop_image",
-            "get_issue_definition",
-            "inspect_evidence"
-          ],
+          "const": "crop_image",
           "title": "Tool",
           "type": "string"
         },
         "question": {
           "minLength": 1,
           "title": "Question",
-          "type": "string"
-        },
-        "target": {
-          "title": "Target",
           "type": "string"
         },
         "bbox_1000": {
@@ -283,7 +199,6 @@
       "required": [
         "tool",
         "question",
-        "target",
         "bbox_1000"
       ],
       "title": "ToolRequest",

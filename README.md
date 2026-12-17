@@ -4,14 +4,26 @@
 
 ## 本地启动
 
-安装 Python 3.13 和 uv，在项目根目录准备环境。
+在项目根目录使用 Python 3.13 和 uv。Linux / WSL 使用独立的 `.venv-linux`，与 Windows 共用工作区时保留原来的 `.venv`。
+
+**Linux / WSL** 每个新终端先设置 `UV_PROJECT_ENVIRONMENT`。
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv-linux"
+uv sync --frozen
+test -e .env || cp .env.example .env
+```
+
+**Windows PowerShell** 使用 `.venv`。
 
 ```powershell
 uv sync --frozen
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-在 `.env` 中填写 `QWEN_BASE_URL`、`QWEN_API_KEY`，按服务端设置 `QWEN_PROVIDER` 和 `QWEN_MODEL`。运行 `uv run --frozen python app.py`，打开 [本地页面](http://127.0.0.1:7860)，上传图片后点击「开始分析」。
+在 `.env` 中填写 `QWEN_BASE_URL`、`QWEN_API_KEY`，按服务端设置 `QWEN_PROVIDER` 和 `QWEN_MODEL`。在同一终端运行 `uv run --frozen python app.py`，打开[本地页面](http://127.0.0.1:7860)，上传图片后点击「开始分析」。
+
+报告 3.0 分开显示风险、待核实和已排除事项。接入方按 `findings[].status == "risk"` 统计风险，字段变化见[契约迁移说明](docs/设计文档.md#从-22-迁移到-30)。
 
 ## 分析模式
 

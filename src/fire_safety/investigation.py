@@ -1,4 +1,4 @@
-"""Evidence checks for one original view. Only checked candidates enter the rule engine."""
+"""Check evidence across original and cropped views before resolving rules."""
 
 from collections import Counter
 
@@ -8,14 +8,15 @@ from fire_safety.risk_packs import RuleCatalog
 from fire_safety.rules import resolve_rules
 from fire_safety.schemas import (
     AnalysisFinding,
-    CandidateRef,
     CheckedEvidence,
     CodeCandidate,
+    FindingStatus,
     Investigation,
     Observation,
     ObservedRegion,
+    RuleResolution,
+    RuleStatus,
 )
-from fire_safety.vocabulary import PREREQUISITES
 
 
 def valid_regions(regions: list[ObservedRegion]) -> dict[str, list[int]]:
@@ -48,7 +49,7 @@ def map_box(box, rect, width, height):
 def _locate(item: Observation, regions: dict[str, list[int]], run: Run) -> CheckedEvidence:
     reasons = []
     ids = item.region_ids
-    rect = next((t.crop_px for t in run.tools if t.crop_px and t.target == item.view_id), None)
+    rect = next((t.crop_px for t in run.tools if t.target == item.view_id), None)
     if item.view_id != "original" and not rect:
         reasons.append("视图引用不存在")
     if (item.scope == "region") != bool(ids):
@@ -76,84 +77,78 @@ def _locate(item: Observation, regions: dict[str, list[int]], run: Run) -> Check
     )
 
 
-def _check(
-    ref: CandidateRef, evidence: dict[str, CheckedEvidence], allowed: set[str]
-) -> CodeCandidate:
-    code, ids = ref.issue_code, ref.evidence_ids
-
-    def decision(support, *reasons):
-        return CodeCandidate(**ref.model_dump(), support=support, reasons=list(reasons))
-
-    if code not in allowed:
-        return decision("rejected", "规则快照中没有此代码")
-    expected = PREREQUISITES.get(code)
-    if not expected:
-        return decision("unresolved", "尚未定义可见前提")
+def _assess(ids: list[str], evidence: dict[str, CheckedEvidence]) -> tuple[FindingStatus, str]:
+    """Evaluate reference integrity and explicit polarity, never infer facts from wording."""
     if not ids or len(set(ids)) != len(ids) or not set(ids) <= evidence.keys():
-        return decision("unresolved", "缺少有效的本项证据引用")
-    linked = [evidence[key] for key in ids]
-    if any(item.location_status == "broken" for item in linked):
-        return decision("unresolved", "证据定位引用损坏")
-    if any(item.certainty == "contradicted" for item in linked):
-        return decision("rejected", "引用中含有反证")
-    if any(item.certainty == "uncertain" for item in linked):
-        return decision("unresolved", "可见事实尚不确定")
-    if code == "HYDRANT_OBSTRUCTED" and not any(
-        "消火栓" in item.text or "消防栓" in item.text or "hydrant" in item.text.lower()
-        for item in linked
-    ):
-        return decision("unresolved", "缺少可识别的消火栓描述")
-    if code == "FIRE_LANE_OBSTRUCTION_CONCERN":
-        cues = ("消防车通道", "消防车道", "车道线", "道路标线", "机动车道", "车辆出入口")
-        doubts = ("未见", "没有", "无车", "无明显", "无法", "不能", "不是", "疑似", "室内走廊")
-        if not any(
-            item.subject == "车辆通道"
-            and any(cue in item.text for cue in cues)
-            and not any(neg in item.text for neg in doubts)
-            for item in linked
-        ):
-            return decision("unresolved", "缺少消防车专用标识或车辆通行特征")
-    if any("其他" in (item.subject, item.condition) for item in linked):
-        return decision("unresolved", "对象或状态缺少明确分类")
-    if any((item.subject, item.condition) != expected for item in linked):
-        return decision("rejected", f"引用与可见前提不符（{expected[0]} · {expected[1]}）")
-    if any(
-        (item.subject, item.condition) == expected and item.certainty == "contradicted"
-        for item in evidence.values()
-    ):
-        return decision("unresolved", "同项观察存在相反证据")
-    return decision("supported", f"已观察到{expected[0]} · {expected[1]}")
-
-
-class VisualCleanupError(ValueError):
-    pass
+        return FindingStatus.PENDING, "证据引用为空、重复或不属于本项"
+    if any(evidence[key].location_status == "broken" for key in ids):
+        return FindingStatus.PENDING, "证据定位引用损坏"
+    signs = {evidence[key].certainty for key in ids}
+    if signs == {"contradicted"}:
+        return FindingStatus.EXCLUDED, "所引观察均为反证"
+    if {"observed", "contradicted"} <= signs:
+        return FindingStatus.PENDING, "所引观察存在冲突"
+    if "uncertain" in signs:
+        return FindingStatus.PENDING, "关键观察尚不确定"
+    return FindingStatus.RISK, "引用完整，所引观察均标为支持"
 
 
 def check_findings(visual: Investigation, catalog: RuleCatalog, run: Run) -> list[AnalysisFinding]:
-    """Check each code only against evidence belonging to the same finding."""
-    ids = [e.evidence_id for f in visual.findings for e in f.evidence]
-    if len(set(ids)) != len(ids):
-        raise VisualCleanupError("重复的 evidence_id")
+    """Assess each hypothesis before resolving eligible codes against the snapshot."""
     regions = valid_regions(visual.regions)
     allowed = {item.code for item in catalog.issue_codes}
     checked = []
     for finding in visual.findings:
         evidence = {e.evidence_id: _locate(e, regions, run) for e in finding.evidence}
-        candidates = [_check(ref, evidence, allowed) for ref in finding.candidates]
-        if len({c.issue_code for c in candidates}) != len(candidates):
-            raise VisualCleanupError("同一发现包含重复的候选代码")
-        checked.append((finding, evidence, candidates))
+        referenced = {key for ref in finding.candidates for key in ref.evidence_ids}
+        orphan_counter = any(
+            item.certainty == "contradicted" and key not in referenced
+            for key, item in evidence.items()
+        )
+        candidates = []
+        for ref in finding.candidates:
+            assessment, reason = _assess(ref.evidence_ids, evidence)
+            if assessment != FindingStatus.RISK:
+                state = assessment.value
+            elif orphan_counter:
+                state, reason = "pending", "本项有未分配给候选代码的反证"
+            elif ref.issue_code not in allowed:
+                state, reason = "unknown", "保留风险，目录中无此代码，跳过法规匹配"
+            else:
+                state = "eligible"
+            candidates.append(CodeCandidate(**ref.model_dump(), status=state, reason=reason))
+        if not candidates:
+            status, _ = _assess(list(evidence), evidence)
+        elif any(c.supports_risk for c in candidates):
+            status = FindingStatus.RISK
+        elif any(c.status == "pending" for c in candidates):
+            status = FindingStatus.PENDING
+        else:
+            status = FindingStatus.EXCLUDED
+        checked.append((finding, evidence, candidates, status))
         run.emit("evidence_added")
+
     run.emit("resolving_rules")
     results = []
-    for finding, evidence, candidates in checked:
-        supported = {c.issue_code: c.evidence_ids for c in candidates if c.support == "supported"}
-        rules = resolve_rules(list(supported), catalog, evidence_by_code=supported)
-        if candidates and not supported:
-            rules.warnings = ["候选代码均未通过证据检查，未关联法规。"]
+    for finding, evidence, candidates, status in checked:
+        if status == FindingStatus.RISK:
+            refs = {c.issue_code: c.evidence_ids for c in candidates if c.status == "eligible"}
+            rules = resolve_rules(list(refs), catalog, evidence_by_code=refs)
+            if candidates and not refs:
+                rules.warnings = ["没有可用于法规匹配的目录代码。"]
+        else:
+            rules = RuleResolution(
+                status=RuleStatus.NOT_EVALUATED,
+                suggested_issue_codes=[],
+                clauses=[],
+                actions=[],
+                warnings=[],
+            )
         results.append(
             AnalysisFinding(
-                **finding.model_dump(exclude={"evidence", "candidates"}),
+                **finding.model_dump(exclude={"evidence", "candidates", "risk_priority"}),
+                status=status,
+                risk_priority=finding.risk_priority if status == FindingStatus.RISK else None,
                 evidence=list(evidence.values()),
                 candidates=candidates,
                 rules=rules,

@@ -12,7 +12,7 @@ from fire_safety.risk_packs import load_risk_pack_catalog
 from fire_safety.settings import get_settings
 
 
-async def evaluate(modes, dev, boundary):
+async def evaluate(modes, dev, focus):
     spec = json.loads((PROJECT_ROOT / "data/single_pass_eval.json").read_text(encoding="utf8"))
     settings = get_settings()
     if (
@@ -46,7 +46,7 @@ async def evaluate(modes, dev, boundary):
         if not dev
         else [dict(scene_id=f"D{i}", sha256=d) for i, d in enumerate(spec["development"][-2:], 1)]
     )
-    if boundary:
+    if focus:
         rows = rows[-1:]
     jobs = [(row["scene_id"], files[row["sha256"]], m) for row in rows for m in modes]
     limit = asyncio.Semaphore(3)
@@ -54,12 +54,8 @@ async def evaluate(modes, dev, boundary):
     async def one(scene, path, mode):
         async with limit:
             run = Run()
-            if boundary:
-                run.focus = (
-                    "专项复核：请核实远端托盘的底边是否越过黄色通道线。"
-                    "首轮用 crop_image 取包含托盘底边、走道和黄线的局部，"
-                    "action=review。最终轮如不能判断位置关系，请请求从正上方补拍。"
-                )
+            if focus:
+                run.focus = focus
 
             config = settings.model_copy(
                 update={"analysis_mode": "agent" if mode == "C" else "single_pass"}
@@ -90,7 +86,8 @@ async def evaluate(modes, dev, boundary):
             pending = bool(
                 result.retake
                 or result.failure
-                or any(c.support == "unresolved" for f in fs for c in f.candidates)
+                or any(f.status == "pending" for f in fs)
+                or any(c.status == "pending" for f in fs for c in f.candidates)
             )
             print(
                 json.dumps(
@@ -120,8 +117,8 @@ if __name__ == "__main__":
     parser.add_argument("--online", action="store_true", required=True)
     parser.add_argument("--modes", choices=["B", "C", "BC"], default="BC")
     parser.add_argument("--dev", action="store_true")
-    parser.add_argument("--boundary", action="store_true")
+    parser.add_argument("--focus", help="Optional investigation question for the last dev image")
     args = parser.parse_args()
-    if args.boundary and (not args.dev or args.modes != "C"):
-        parser.error("--boundary requires --dev --modes C")
-    asyncio.run(evaluate(args.modes, args.dev, args.boundary))
+    if args.focus and (not args.dev or args.modes != "C"):
+        parser.error("--focus requires --dev --modes C")
+    asyncio.run(evaluate(args.modes, args.dev, args.focus))

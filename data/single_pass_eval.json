@@ -8,8 +8,8 @@
   "max_tokens": 8192,
   "timeout_seconds": 120,
   "response_format": "json_schema",
-  "prompt_sha256": "bf7ec9f897949f7fe9b370408b76ab1be403d3a8907b1c38b0c432474d536679",
-  "schema_sha256": "dcefd1ef25d92cac95e4af9f046369e2fd3e8e2840811bae7301fb8f9d2a5530",
+  "prompt_sha256": "adc0ae8ed99f9240b24c663cd6248df17d3a5991e23d27c161365ce207b90e22",
+  "schema_sha256": "b1c40e57e9a8be4675927545792d3c04aa7684cd7026949997d76693faa70955",
   "snapshot_sha256": "0ca1cd588046957203f49664406954035db7d48c2121ea699e99b7537953729b",
   "budget": {
     "max_pending_fraction": 0.25,
@@ -240,59 +240,47 @@
   "protocol_pairs": [
     {
       "issue_code": "ELECTRICAL_EQUIPMENT_NEAR_WATER",
-      "subject": "电气设备",
-      "condition": "接近水源",
       "positive": "插座下沿浸入地面积水。",
       "negative": "插座旁仅见水管，未见渗漏或直接淋水。"
     },
     {
       "issue_code": "EXIT_DOOR_LOCKED_VISIBLE",
-      "subject": "出口门",
-      "condition": "物理锁闭",
       "positive": "出口两扇门的把手被挂锁链条锁在一起。",
       "negative": "出口门关闭，仅见普通把手。"
     },
     {
       "issue_code": "ESCAPE_RESCUE_OBSTACLE_PRESENT",
-      "subject": "救援开口",
-      "condition": "固定障碍",
       "positive": "救援窗外固定焊接金属栅栏封住开口。",
       "negative": "普通窗外仅见活动纱窗。"
     },
     {
       "issue_code": "EVACUATION_SIGN_VISIBLE_DEFECT",
-      "subject": "疏散指示标志",
-      "condition": "异常",
       "positive": "疏散指示牌面板断裂，方向箭头缺损。",
       "negative": "门上方未拍到指示牌。"
     },
     {
       "issue_code": "EXTINGUISHER_VISIBLE_DEFECT",
-      "subject": "灭火器",
-      "condition": "异常",
       "positive": "灭火器压力表指针清晰指向低压红区。",
       "negative": "纸箱遮住表盘，指针不可见。"
     },
     {
       "issue_code": "OPEN_FLAME_VISIBLE",
-      "subject": "明火或热作业",
-      "condition": "可见",
       "positive": "纸箱旁的燃烧器喷出可见火焰。",
       "negative": "电暖器发红，未见火焰。"
     },
     {
       "issue_code": "HAZARDOUS_MATERIAL_STORAGE_CONCERN",
-      "subject": "疑似危险品",
-      "condition": "存放风险",
       "positive": "数桶具有易燃标识的容器紧贴热源堆放。",
       "negative": "普通无标识包装箱。"
     },
     {
       "issue_code": "FIRE_FACILITY_MARKING_OBSCURED_OR_DEFECTIVE",
-      "subject": "消防设施标识",
-      "condition": "遮挡或缺损",
       "positive": "消火栓标识被广告贴覆盖，仅露出上半部分。",
       "negative": "照片未覆盖消火栓标识区域。"
     }
-  ]
+  ],
+  "archived_contract_2_2": {
+    "prompt_sha256": "bf7ec9f897949f7fe9b370408b76ab1be403d3a8907b1c38b0c432474d536679",
+    "schema_sha256": "dcefd1ef25d92cac95e4af9f046369e2fd3e8e2840811bae7301fb8f9d2a5530"
+  }
 }

@@ -60,32 +60,27 @@ def exercise(monkeypatch, *answers, used=100, config=None):
     return result, run, stub.calls
 
 
-def test_review_with_two_crops_and_lookup(turn, monkeypatch):
+def test_review_with_two_crops(turn, monkeypatch):
     assert AgentTurn.model_json_schema() == json.loads(
         (PROJECT_ROOT / "schemas/agent_turn.schema.json").read_text(encoding="utf8")
     )
     req = turn["requests"][0]
-    turn["requests"].extend(
-        [
-            dict(req, bbox_1000=[0, 0, 500, 500]),
-            dict(req, tool="inspect_evidence", bbox_1000=[], target="E1"),
-            dict(req, tool="get_issue_definition", bbox_1000=[], target="HYDRANT_OBSTRUCTED"),
-        ]
-    )
+    turn["requests"].append(dict(req, bbox_1000=[0, 0, 500, 500]))
     import copy
 
     final = copy.deepcopy(dict(turn, action="submit_findings", requests=[]))
     e = final["findings"][0]["evidence"][1]
-    e.update(view_id="crop-1", region_ids=["R2"])
+    e.update(view_id="crop-1", region_ids=["R2"], certainty="observed", text="纸箱挡住箱门。")
     final["regions"][1]["bbox_1000"] = [0, 0, 1000, 1000]
     result, run, calls = exercise(monkeypatch, turn, final)
     assert result.status == "completed" and result.mode == "agent" and not result.review_error
-    assert len(result.tools) == 4
+    assert len(result.tools) == 2
     assert len(run.outputs) == 2 and run.outputs[0] != run.outputs[1]
     assert calls[1]["max_tokens"] == 8092
     content = calls[1]["messages"][1]["content"]
     assert sum(part["type"] == "image_url" for part in content) == 3
     assert result.findings[0].evidence[1].bboxes == [[300, 100, 900, 900]]
+    assert "HYDRANT_OBSTRUCTED" in result.findings[0].rules.suggested_issue_codes
     assert "crop-1" in render_result_html(result)
     assert run.attempts[0]["attempt_id"] != run.attempts[1]["attempt_id"]
     assert "base64" not in json.dumps(run.audit())
@@ -110,7 +105,6 @@ def test_coordinates_and_pixel_rounding():
         "outside",
         "empty",
         "whole",
-        "unknown",
         "budget",
         "missing_usage",
         "partial",
@@ -133,8 +127,6 @@ def test_reject_batch_before_execution(monkeypatch, turn, case):
             "empty": [1, 1, 1, 50],
             "whole": [0, 0, 1000, 1000],
         }[case]
-    if case == "unknown":
-        req.update(tool="inspect_evidence", target="E404", bbox_1000=[])
     if case == "partial":
         del req["bbox_1000"]
     used = {"budget": 8192, "missing_usage": None}.get(case, 100)
@@ -147,11 +139,16 @@ def test_reject_batch_before_execution(monkeypatch, turn, case):
         assert result.review_error and result.retake and result.findings
 
 
-@pytest.mark.parametrize("failure", ["timeout", "invalid", "more"])
+@pytest.mark.parametrize("failure", ["timeout", "invalid", "more", "duplicate"])
 def test_failed_review_preserves_first_pass(monkeypatch, turn, failure):
-    answer = {"timeout": TimeoutError(), "invalid": {}, "more": turn}[failure]
+    duplicate = dict(turn, action="submit_findings", requests=[], findings=turn["findings"] * 2)
+    outcomes = {"timeout": TimeoutError(), "invalid": {}, "more": turn, "duplicate": duplicate}
+    answer = outcomes[failure]
     result, run, calls = exercise(monkeypatch, turn, answer)
     assert len(calls) == 2 and result.findings and result.review_error
+    assert result.findings[0].rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
+    assert result.findings[0].candidates[1].status == "pending"
+    assert "XFF-60-1-4" not in render_result_html(result)
     turn["findings"] = []
     result, _, _ = exercise(monkeypatch, turn, answer)
     assert result.status == "needs_evidence"
@@ -161,7 +158,7 @@ def test_clear_and_inconclusive(monkeypatch, turn):
     turn.update(action="submit_findings", requests=[], findings=[])
     result, _, calls = exercise(monkeypatch, turn)
     assert result.status == "no_findings" and len(calls) == 1
-    turn.update(action="request_more_evidence", retake=["请正对黄线拍摄托盘底边"])
+    turn.update(action="request_more_evidence", retake=["请正对遮挡区域补拍"])
     result, _, calls = exercise(monkeypatch, turn)
     assert result.status == "needs_evidence" and len(calls) == 1
     del turn["action"], turn["requests"]
@@ -188,10 +185,12 @@ def test_cancel_second_request(monkeypatch, turn):
     assert run.events[-1].status == "cancelled" and len(run.attempts) == 2
 
 
-def test_lookup_alone_cannot_repeat_inference(monkeypatch, turn):
-    turn["requests"][0].update(tool="inspect_evidence", target="E1", bbox_1000=[])
+@pytest.mark.parametrize("tool", ["get_issue_definition", "inspect_evidence"])
+def test_retired_tools_are_rejected_before_execution(monkeypatch, turn, tool):
+    turn["requests"][0]["tool"] = tool
     result, run, calls = exercise(monkeypatch, turn)
-    assert len(calls) == 1 and result.review_error == "no_new_evidence"
+    assert len(calls) == 1 and not result.tools and result.status == "invalid_model_output"
+    assert not any(event.type == "tool_started" for event in run.events)
 
 
 def test_no_budget_before_first_request(monkeypatch, turn):
