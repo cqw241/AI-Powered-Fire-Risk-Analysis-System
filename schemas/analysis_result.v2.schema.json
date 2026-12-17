@@ -1,0 +1,409 @@
+{
+  "$defs": {
+    "AnalysisEvidence": {
+      "additionalProperties": false,
+      "description": "Evidence projected to pixel-independent bbox payloads for the result.",
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "bboxes": {
+          "items": {
+            "items": {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "title": "Bboxes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "bboxes"
+      ],
+      "title": "AnalysisEvidence",
+      "type": "object"
+    },
+    "AnalysisFindingV2": {
+      "additionalProperties": false,
+      "properties": {
+        "finding_id": {
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "risk_priority": {
+          "$ref": "#/$defs/RiskPriority"
+        },
+        "risk_mechanism": {
+          "minLength": 1,
+          "title": "Risk Mechanism",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/AnalysisEvidence"
+          },
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "limitations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "code_source": {
+          "const": "unverified_model_suggestion",
+          "title": "Code Source",
+          "type": "string"
+        },
+        "rules": {
+          "$ref": "#/$defs/RuleResolution"
+        }
+      },
+      "required": [
+        "finding_id",
+        "title",
+        "description",
+        "risk_priority",
+        "risk_mechanism",
+        "evidence",
+        "limitations",
+        "code_source",
+        "rules"
+      ],
+      "title": "AnalysisFindingV2",
+      "type": "object"
+    },
+    "AnalysisStatus": {
+      "description": "Top-level analysis lifecycle status values.",
+      "enum": [
+        "completed",
+        "no_findings",
+        "image_unusable",
+        "model_failed",
+        "invalid_model_output"
+      ],
+      "title": "AnalysisStatus",
+      "type": "string"
+    },
+    "ClauseGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "clause_id": {
+          "minLength": 1,
+          "title": "Clause Id",
+          "type": "string"
+        },
+        "source_name": {
+          "minLength": 1,
+          "title": "Source Name",
+          "type": "string"
+        },
+        "clause_number": {
+          "minLength": 1,
+          "title": "Clause Number",
+          "type": "string"
+        },
+        "clause_text": {
+          "minLength": 1,
+          "title": "Clause Text",
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "$ref": "#/$defs/DecisionPath"
+          },
+          "minItems": 1,
+          "title": "Paths",
+          "type": "array"
+        }
+      },
+      "required": [
+        "clause_id",
+        "source_name",
+        "clause_number",
+        "clause_text",
+        "paths"
+      ],
+      "title": "ClauseGroup",
+      "type": "object"
+    },
+    "DecisionPath": {
+      "additionalProperties": false,
+      "description": "One binding. Its parent group supplies the clause, the finding supplies evidence.",
+      "properties": {
+        "issue_code": {
+          "minLength": 1,
+          "title": "Issue Code",
+          "type": "string"
+        },
+        "display_name": {
+          "minLength": 1,
+          "title": "Display Name",
+          "type": "string"
+        },
+        "binding_id": {
+          "minLength": 1,
+          "title": "Binding Id",
+          "type": "string"
+        },
+        "relation": {
+          "$ref": "#/$defs/LegalRelation"
+        },
+        "missing_conditions": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Missing Conditions",
+          "type": "array"
+        },
+        "penalties": {
+          "items": {
+            "$ref": "#/$defs/PenaltyPath"
+          },
+          "title": "Penalties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "issue_code",
+        "display_name",
+        "binding_id",
+        "relation",
+        "missing_conditions",
+        "penalties"
+      ],
+      "title": "DecisionPath",
+      "type": "object"
+    },
+    "LegalRelation": {
+      "description": "How directly a clause relates to visible evidence.",
+      "enum": [
+        "direct",
+        "conditional"
+      ],
+      "title": "LegalRelation",
+      "type": "string"
+    },
+    "PenaltyPath": {
+      "additionalProperties": false,
+      "properties": {
+        "clause_id": {
+          "minLength": 1,
+          "title": "Clause Id",
+          "type": "string"
+        },
+        "source_name": {
+          "minLength": 1,
+          "title": "Source Name",
+          "type": "string"
+        },
+        "clause_number": {
+          "minLength": 1,
+          "title": "Clause Number",
+          "type": "string"
+        },
+        "clause_text": {
+          "minLength": 1,
+          "title": "Clause Text",
+          "type": "string"
+        },
+        "missing_conditions": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Missing Conditions",
+          "type": "array"
+        },
+        "penalty_binding_id": {
+          "minLength": 1,
+          "title": "Penalty Binding Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "clause_id",
+        "source_name",
+        "clause_number",
+        "clause_text",
+        "missing_conditions",
+        "penalty_binding_id"
+      ],
+      "title": "PenaltyPath",
+      "type": "object"
+    },
+    "RecommendedAction": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "minLength": 1,
+          "title": "Action Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "issue_codes": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Issue Codes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "action_id",
+        "text",
+        "issue_codes"
+      ],
+      "title": "RecommendedAction",
+      "type": "object"
+    },
+    "RiskPriority": {
+      "description": "Allowed visual risk priority values.",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "RiskPriority",
+      "type": "string"
+    },
+    "RuleResolution": {
+      "additionalProperties": false,
+      "properties": {
+        "suggested_issue_codes": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Suggested Issue Codes",
+          "type": "array"
+        },
+        "clauses": {
+          "items": {
+            "$ref": "#/$defs/ClauseGroup"
+          },
+          "title": "Clauses",
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/RecommendedAction"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/RuleStatus"
+        },
+        "warnings": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "suggested_issue_codes",
+        "clauses",
+        "actions",
+        "status",
+        "warnings"
+      ],
+      "title": "RuleResolution",
+      "type": "object"
+    },
+    "RuleStatus": {
+      "description": "Outcome of applying the local rule catalog to a Finding's Issue Codes.",
+      "enum": [
+        "matched",
+        "no_valid_issue_code",
+        "no_binding"
+      ],
+      "title": "RuleStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Snapshot Id"
+    },
+    "status": {
+      "$ref": "#/$defs/AnalysisStatus"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Message"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/AnalysisFindingV2"
+      },
+      "title": "Findings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "status",
+    "findings"
+  ],
+  "title": "AnalysisResultV2",
+  "type": "object"
+}

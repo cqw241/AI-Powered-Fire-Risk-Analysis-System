@@ -106,6 +106,8 @@ async def analyze_image(
     image: PreparedImage,
     settings: Settings | None = None,
     client: AsyncOpenAI | None = None,
+    *,
+    rule_catalog: RuleCatalog | None = None,
 ) -> VisualInvestigation:
     """Analyze one prepared image using exactly one model completion request."""
 
@@ -126,7 +128,7 @@ async def analyze_image(
             api_key=app_settings.qwen_api_key.get_secret_value(),
             max_retries=0,
         )
-        prompt = build_visual_prompt()
+        prompt = build_visual_prompt(rule_catalog=rule_catalog)
         schema = load_visual_investigation_schema()
         data_url = _image_data_url(image)
     image_content: dict[str, Any] = {

@@ -21,7 +21,7 @@ import fire_safety.ui as ui
 from fire_safety.call_log import build_call_record
 from fire_safety.image import PreparedImage, prepare_image
 from fire_safety.model_output import capture_model_output, captured_model_output, capturing
-from fire_safety.pipeline import analyze
+from fire_safety.pipeline import analyze, analyze_v2
 from fire_safety.qwen import InvalidModelOutputError, analyze_image
 from fire_safety.rules import load_rule_catalog
 from fire_safety.schemas import AnalysisResult, AnalysisStatus, VisualInvestigation
@@ -370,7 +370,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     image_path = tmp_path / "scene.png"
     call_log_path = tmp_path / "model_calls.jsonl"
     image_path.write_bytes(png_bytes())
-    monkeypatch.setattr(ui, "analyze", stub_analyze)
+    monkeypatch.setattr(ui, "analyze_v2", stub_analyze)
     settings = Settings(
         qwen_model="Qwen3.8-27B",
         qwen_provider="llamacpp",
@@ -399,7 +399,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     assert "ttfb=1.234s" in log_line
     assert "prompt_tokens=4250" in log_line
 
-    records = [json.loads(line) for line in call_log_path.read_text().splitlines()]
+    records = [json.loads(line) for line in call_log_path.read_text(encoding="utf-8").splitlines()]
     assert len(records) == 1
     record = records[0]
     assert record["schema_version"] == "1.0"
@@ -427,7 +427,7 @@ def test_analysis_event_reports_timing_when_the_image_is_unusable(tmp_path) -> N
     assert "图片无法使用" in result_html
     assert "本次耗时" in result_html
     assert "图片预处理" in result_html
-    record = json.loads(call_log_path.read_text().strip())
+    record = json.loads(call_log_path.read_text(encoding="utf-8").strip())
     assert record["status"] == "image_unusable"
     assert record["image_preprocessing_seconds"] is not None
     assert record["model_request_seconds"] is None
@@ -447,9 +447,9 @@ def test_analysis_event_shows_the_raw_model_output(tmp_path, monkeypatch) -> Non
                 client=FakeClient(FakeCompletions()),  # type: ignore[arg-type]
             )
 
-        return await analyze(image, qwen_analyzer=qwen_client, settings=settings)
+        return await analyze_v2(image, qwen_analyzer=qwen_client, settings=settings)
 
-    monkeypatch.setattr(ui, "analyze", stubbed_analyze)
+    monkeypatch.setattr(ui, "analyze_v2", stubbed_analyze)
     settings = Settings(
         qwen_base_url="https://qwen.example/v1",
         qwen_api_key="test-key",

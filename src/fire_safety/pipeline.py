@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 from typing import Protocol, TypeAlias
 
@@ -23,15 +24,16 @@ from fire_safety.qwen import (
 from fire_safety.rules import (
     RuleCatalog,
     RuleDataError,
-    _resolve_clauses,
-    _rule_status,
     get_rule_catalog,
-    recommended_action,
+    project_v1,
+    resolve_rules,
 )
 from fire_safety.schemas import (
     AnalysisEvidence,
     AnalysisFinding,
+    AnalysisFindingV2,
     AnalysisResult,
+    AnalysisResultV2,
     AnalysisStatus,
     Finding,
     VisualInvestigation,
@@ -69,11 +71,42 @@ class VisualCleanupError(ValueError):
 async def analyze(
     image: ImageSource,
     *,
-    qwen_analyzer: QwenAnalyzer = analyze_image,
+    qwen_analyzer: QwenAnalyzer | None = None,
     rule_catalog: RuleCatalog | None = None,
     settings: Settings | None = None,
 ) -> AnalysisResult:
-    """Run one image through preparation, Qwen, cleanup, and rule resolution."""
+    """Compatibility entry point. Project the same run without another model call."""
+    result = await analyze_v2(
+        image, qwen_analyzer=qwen_analyzer, rule_catalog=rule_catalog, settings=settings
+    )
+    limit = rule_catalog.max_visible_clauses_per_finding if rule_catalog is not None else 3
+    return to_v1(result, limit=limit)
+
+
+def to_v1(result: AnalysisResultV2, *, limit: int = 3) -> AnalysisResult:
+    findings = []
+    for finding in result.findings:
+        associations, warnings = project_v1(finding.rules, limit)
+        findings.append(
+            AnalysisFinding(
+                **finding.model_dump(exclude={"rules", "code_source"}),
+                legal_associations=associations,
+                recommended_action=finding.rules.actions[0].text,
+                rule_status=finding.rules.status,
+                rule_warnings=warnings,
+            )
+        )
+    return AnalysisResult(status=result.status, message=result.message, findings=findings)
+
+
+async def analyze_v2(
+    image: ImageSource,
+    *,
+    qwen_analyzer: QwenAnalyzer | None = None,
+    rule_catalog: RuleCatalog | None = None,
+    settings: Settings | None = None,
+) -> AnalysisResultV2:
+    """Prepare one image and resolve all paths against the same prompt snapshot."""
 
     if isinstance(image, PreparedImage):
         # An already prepared image is not timed twice: the caller that ran
@@ -90,7 +123,7 @@ async def analyze(
     # misconfiguration, and discovering it must not cost a paid Qwen request.
     # The design document groups local catalog failures under `model_failed`.
     try:
-        catalog = rule_catalog or get_rule_catalog()
+        catalog = (rule_catalog or get_rule_catalog()).model_copy(deep=True)
     except RuleDataError as exc:
         return _error_result(AnalysisStatus.MODEL_FAILED, str(exc))
 
@@ -98,7 +131,10 @@ async def analyze(
     # the returned payload to the resolved findings is one shared stage, which
     # the recorder merges with the parsing qwen records under the same name.
     try:
-        raw_visual = await qwen_analyzer(prepared, settings=settings)
+        if qwen_analyzer is None:
+            raw_visual = await analyze_image(prepared, settings=settings, rule_catalog=catalog)
+        else:
+            raw_visual = await qwen_analyzer(prepared, settings=settings)
         with stage(POST_MODEL_STAGE):
             visual = _coerce_visual_investigation(raw_visual)
             cleaned_findings = _clean_visual_findings(visual)
@@ -112,14 +148,23 @@ async def analyze(
         return _error_result(AnalysisStatus(exc.status.value), str(exc))
 
     with stage(POST_MODEL_STAGE):
-        findings = _apply_rules(cleaned_findings, catalog)
-    if not findings:
-        return AnalysisResult(
-            status=AnalysisStatus.NO_FINDINGS,
-            message="当前图片可见范围内未发现明确的消防风险。",
-            findings=[],
+        findings = [
+            AnalysisFindingV2(
+                **finding.model_dump(exclude={"evidence", "suggested_issue_codes"}),
+                evidence=evidence,
+                code_source="unverified_model_suggestion",
+                rules=resolve_rules(finding.suggested_issue_codes, catalog),
+            )
+            for finding, evidence in cleaned_findings
+        ]
+        digest = sha256(catalog.model_dump_json().encode("utf-8")).hexdigest()
+        return AnalysisResultV2(
+            schema_version="2.0",
+            snapshot_id=f"{catalog.catalog_id}@sha256:{digest}",
+            status=AnalysisStatus.COMPLETED if findings else AnalysisStatus.NO_FINDINGS,
+            message=None if findings else "当前图片可见范围内未发现明确的消防风险。",
+            findings=findings,
         )
-    return AnalysisResult(status=AnalysisStatus.COMPLETED, findings=findings)
 
 
 def _coerce_visual_investigation(raw_visual: object) -> VisualInvestigation:
@@ -172,40 +217,9 @@ def _valid_regions(visual: VisualInvestigation) -> dict[str, list[int]]:
     return valid
 
 
-def _apply_rules(
-    cleaned_findings: tuple[tuple[Finding, list[AnalysisEvidence]], ...],
-    catalog: RuleCatalog,
-) -> list[AnalysisFinding]:
-    """Apply rules while retaining the complete visual Finding payload."""
-
-    results: list[AnalysisFinding] = []
-    for finding, evidence in cleaned_findings:
-        _valid, associations, warnings = _resolve_clauses(
-            finding.suggested_issue_codes, catalog
-        )
-        rule_status = _rule_status(_valid, associations)
-        results.append(
-            AnalysisFinding(
-                finding_id=finding.finding_id,
-                title=finding.title,
-                description=finding.description,
-                risk_priority=finding.risk_priority,
-                risk_mechanism=finding.risk_mechanism,
-                evidence=evidence,
-                legal_associations=list(associations),
-                limitations=list(finding.limitations),
-                recommended_action=recommended_action(
-                    finding.suggested_issue_codes, catalog
-                ),
-                rule_status=rule_status,
-                rule_warnings=list(warnings),
-            )
-        )
-    return results
-
-
-def _error_result(status: AnalysisStatus, message: str) -> AnalysisResult:
-    return AnalysisResult(
+def _error_result(status: AnalysisStatus, message: str) -> AnalysisResultV2:
+    return AnalysisResultV2(
+        schema_version="2.0",
         status=status,
         message=message.strip() or status.value,
         findings=[],
@@ -216,4 +230,4 @@ def _validation_message(error: ValidationError) -> str:
     return f"Qwen 返回的结构化结果无效：{error.errors()[0]['msg']}"
 
 
-__all__ = ["VisualCleanupError", "analyze", "QwenAnalyzer", "ImageSource"]
+__all__ = ["ImageSource", "QwenAnalyzer", "VisualCleanupError", "analyze", "analyze_v2", "to_v1"]
