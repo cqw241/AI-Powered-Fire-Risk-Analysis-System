@@ -1,7 +1,6 @@
-"""Validate report projections and binding paths against independent pack data."""
+"""Validate binding paths against independent pack data."""
 
 import argparse
-import asyncio
 import json
 import re
 from collections import Counter, defaultdict
@@ -9,13 +8,8 @@ from itertools import combinations
 from math import ceil
 from statistics import median
 
-from jsonschema import Draft202012Validator
-from PIL import Image
-
 from fire_safety import PROJECT_ROOT
-from fire_safety.image import PreparedImage
-from fire_safety.pipeline import analyze_v2, to_v1
-from fire_safety.risk_packs import RISK_PACKS_DIR, get_rule_catalog
+from fire_safety.risk_packs import RISK_PACKS_DIR, load_risk_pack_catalog
 from fire_safety.rules import resolve_rules
 
 ARCHIVE = PROJECT_ROOT / "data/image_test_runs_1_to_10.md"
@@ -81,48 +75,10 @@ def verify_paths(raw, suggested, result):
                 assert penalty.missing_conditions == source["missing_conditions"]
     if known := set(suggested) & codes.keys():
         assert {a.text for a in result.actions} == {codes[c]["default_action"] for c in known}
-    return expected
 
 
-def compare_baseline(bindings, rules, summary, counts):
-    # 1188b43 kept only the first binding per clause and stopped at three.
-    before = {}
-    for row in sorted(bindings, key=lambda b: (b["relation"] != "direct", b["priority"])):
-        if len(before) == 3:
-            break
-        before.setdefault(row["clause_id"], row)
-    counts["restored_conditions"] += any(
-        (row["relation"], row["missing_conditions"])
-        != (first["relation"], first["missing_conditions"])
-        for row in bindings
-        if (first := before.get(row["clause_id"]))
-    )
-    counts["restored_beyond_top3"] += len(rules.clauses) > len(before)
-    counts["v2_clauses"] += len(rules.clauses)
-    counts["v1_clauses"] += len(summary.legal_associations)
-    counts["v1_findings_with_omissions"] += len(rules.clauses) > len(summary.legal_associations)
-    if len(rules.clauses) > len(summary.legal_associations):
-        assert any("完整报告" in w for w in summary.rule_warnings)
-    assert summary.recommended_action == rules.actions[0].text
-    groups = {c.clause_id: c for c in rules.clauses}
-    for legal in summary.legal_associations:
-        for path in groups[legal.clause_id].paths:
-            assert legal.relation == path.relation
-            assert legal.missing_conditions == path.missing_conditions
-            assert [p.model_dump() for p in legal.penalties] == [
-                p.model_dump(exclude={"penalty_binding_id"}) for p in path.penalties
-            ]
-    return {
-        p.clause_id
-        for c in rules.clauses
-        if c.clause_id not in before
-        for path in c.paths
-        for p in path.penalties
-    }
-
-
-async def replay():
-    catalog = get_rule_catalog()
+def replay():
+    catalog = load_risk_pack_catalog()
     raw = pack_rows()
     codes = sorted(raw[0])
     assert len(codes) == 33
@@ -135,12 +91,7 @@ async def replay():
             checked += 1
         print(f"Verified {checked} combinations of size {size}, including reversed order")
 
-    schemas = PROJECT_ROOT / "schemas"
-    v1 = Draft202012Validator(read_json(schemas / "analysis_result.schema.json"))
-    v2 = Draft202012Validator(read_json(schemas / "analysis_result.v2.schema.json"))
-    image = PreparedImage(Image.new("RGB", (1, 1)), b"", "image/png", "PNG", 1, 1, 1)
     counts = Counter()
-    restored = []
     seen = set()
     for name, record in records():
         key = name, record["test_number"]
@@ -151,33 +102,18 @@ async def replay():
             counts[record["result"]["status"]] += 1
             continue
 
-        async def archived(_image, *, settings=None):
-            return payload
-
-        result = await analyze_v2(image, qwen_analyzer=archived, rule_catalog=catalog)
-        summary = to_v1(result)
-        assert result.status == record["result"]["status"] == summary.status, key
-        v2.validate(result.to_payload())
-        v1.validate(summary.to_payload())
         counts["replayed"] += 1
-        for model, finding, legacy in zip(
-            payload["findings"], result.findings, summary.findings, strict=True
-        ):
-            assert model["finding_id"] == finding.finding_id == legacy.finding_id
-            rules = finding.rules
+        for model in payload["findings"]:
             suggested = model["suggested_issue_codes"]
-            expected = verify_paths(raw, suggested, rules)
+            rules = resolve_rules(suggested, catalog)
+            verify_paths(raw, suggested, rules)
             assert rules == resolve_rules(suggested[::-1], catalog), key
             counts["findings"] += 1
+            counts["clauses"] += len(rules.clauses)
             counts[rules.status.value] += 1
-            if extra := compare_baseline(expected, rules, legacy, counts):
-                restored.append((*key, finding.finding_id, sorted(extra)))
     print("Archive", len(seen), dict(counts))
-    print("Recovered penalty paths", restored)
     assert len(seen) == 500 and counts["replayed"] == 498 and counts["findings"] == 640
     assert counts["no_binding"] == 17 and counts["no_valid_issue_code"] == 3
-    assert counts["restored_conditions"] == 45 and counts["restored_beyond_top3"] == 230
-    assert len(restored) == 4 and all(ids == ["XFF-66"] for *_, ids in restored)
 
 
 def local_timings():
@@ -209,6 +145,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timings", action="store_true", help="Also summarize model_calls.jsonl")
     args = parser.parse_args()
-    asyncio.run(replay())
+    replay()
     if args.timings:
         local_timings()

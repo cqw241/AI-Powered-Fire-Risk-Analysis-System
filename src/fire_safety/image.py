@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from io import BytesIO
 from math import ceil, floor
 from pathlib import Path
@@ -15,16 +14,8 @@ from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 from fire_safety.settings import Settings, get_settings
 
 
-class ImageStatus(StrEnum):
-    """Stable status exposed when an uploaded image cannot be used."""
-
-    IMAGE_UNUSABLE = "image_unusable"
-
-
 class ImageProcessingError(ValueError):
     """Raised when an upload cannot become a :class:`PreparedImage`."""
-
-    status = ImageStatus.IMAGE_UNUSABLE
 
     def __init__(self, message: str, *, reason: str, details: Mapping[str, object] | None = None):
         super().__init__(message)
@@ -48,12 +39,6 @@ class PreparedImage:
     width: int
     height: int
     pixel_count: int
-
-    @property
-    def qwen_bytes(self) -> bytes:
-        """Return the canonical payload for the model request."""
-
-        return self.image_bytes
 
 
 BBox1000: TypeAlias = tuple[int, int, int, int]
@@ -162,9 +147,7 @@ def validate_bbox_1000(bbox: Sequence[object]) -> BBox1000:
     return x_min, y_min, x_max, y_max
 
 
-def bbox_to_pixels(
-    bbox: Sequence[object], width: int, height: int
-) -> PixelBBox:
+def bbox_to_pixels(bbox: Sequence[object], width: int, height: int) -> PixelBBox:
     """Convert a valid normalized bbox to a half-open pixel rectangle."""
 
     if width <= 0 or height <= 0:
@@ -180,44 +163,34 @@ def bbox_to_pixels(
 
 
 def draw_bboxes(
-    prepared: PreparedImage | Image.Image,
-    finding_bboxes: Mapping[
-        str, Iterable[Sequence[object]]
-    ]
-    | Iterable[tuple[str, Sequence[object]]],
+    prepared: PreparedImage,
+    finding_bboxes: Mapping[str, Iterable[Sequence[object]]],
     *,
     color: str = "#D92D20",
     line_width: int = 4,
 ) -> Image.Image:
-    """Draw valid finding bboxes, skipping invalid bboxes individually.
-
-    ``finding_bboxes`` may be a mapping from finding ID to one or more bboxes,
-    or an iterable of ``(finding_id, bbox)`` pairs. Labels are rendered as
-    ``F1``, ``F2`` when IDs are numeric and otherwise use the supplied ID.
-    """
-
+    """Draw the boxes for each finding on a copy of the prepared image."""
     if line_width < 1:
         raise ValueError("line_width must be positive")
-    image = prepared.image if isinstance(prepared, PreparedImage) else prepared
-    canvas = image.convert("RGB").copy()
+    canvas = prepared.image.convert("RGB")
     draw = ImageDraw.Draw(canvas)
-    for finding_id, bbox in _iter_finding_bboxes(finding_bboxes):
-        try:
-            left, top, right, bottom = bbox_to_pixels(bbox, canvas.width, canvas.height)
-        except (InvalidBoundingBox, TypeError):
-            continue
-        xyxy = (left, top, right - 1, bottom - 1)
-        draw.rectangle(xyxy, outline=color, width=line_width)
-        label = _finding_label(finding_id)
-        text_box = draw.textbbox((left, top), label)
-        text_width = text_box[2] - text_box[0]
-        text_height = text_box[3] - text_box[1]
-        label_top = max(0, top - text_height - 2)
-        draw.rectangle(
-            (left, label_top, left + text_width + 4, label_top + text_height + 2),
-            fill=color,
-        )
-        draw.text((left + 2, label_top + 1), label, fill="white")
+    for label, boxes in finding_bboxes.items():
+        for bbox in boxes:
+            try:
+                left, top, right, bottom = bbox_to_pixels(bbox, canvas.width, canvas.height)
+            except (InvalidBoundingBox, TypeError):
+                continue
+            xyxy = (left, top, right - 1, bottom - 1)
+            draw.rectangle(xyxy, outline=color, width=line_width)
+            text_box = draw.textbbox((left, top), label)
+            text_width = text_box[2] - text_box[0]
+            text_height = text_box[3] - text_box[1]
+            label_top = max(0, top - text_height - 2)
+            draw.rectangle(
+                (left, label_top, left + text_width + 4, label_top + text_height + 2),
+                fill=color,
+            )
+            draw.text((left + 2, label_top + 1), label, fill="white")
     return canvas
 
 
@@ -255,28 +228,9 @@ def _image_error(reason: str, message: str, **details: object) -> ImageProcessin
     return ImageProcessingError(message, reason=reason, details=details)
 
 
-def _iter_finding_bboxes(
-    finding_bboxes: Mapping[
-        str, Iterable[Sequence[object]]
-    ]
-    | Iterable[tuple[str, Sequence[object]]],
-) -> Iterable[tuple[str, Sequence[object]]]:
-    if isinstance(finding_bboxes, Mapping):
-        for finding_id, bboxes in finding_bboxes.items():
-            for bbox in bboxes:
-                yield str(finding_id), bbox
-        return
-    yield from finding_bboxes
-
-
-def _finding_label(finding_id: str) -> str:
-    return f"F{finding_id}" if finding_id.isdigit() else finding_id
-
-
 __all__ = [
     "BBox1000",
     "ImageProcessingError",
-    "ImageStatus",
     "InvalidBoundingBox",
     "PixelBBox",
     "PreparedImage",

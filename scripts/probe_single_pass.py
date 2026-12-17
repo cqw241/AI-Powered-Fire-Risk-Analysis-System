@@ -7,7 +7,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 
 from fire_safety.events import Run
-from fire_safety.pipeline import analyze_v2
+from fire_safety.pipeline import analyze
 from fire_safety.settings import get_settings
 from fire_safety.timing import TimingRecorder, recording
 
@@ -22,7 +22,7 @@ async def main() -> None:
     settings = get_settings()
     run = Run()
     with recording(TimingRecorder()) as recorder:
-        result = await analyze_v2(buffer.getvalue(), settings=settings, run=run)
+        result = await analyze(buffer.getvalue(), settings=settings, run=run)
     report = recorder.snapshot()
     usage = {note.name: note.value for note in report.notes}
     print(

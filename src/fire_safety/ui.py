@@ -14,30 +14,21 @@ from typing import Any
 import gradio as gr
 from PIL import Image
 
-from fire_safety.call_log import append_call_record
+from fire_safety.call_log import METHOD_NAMES, append_call_record
 from fire_safety.events import Run, RunEvent
 from fire_safety.image import PreparedImage, draw_bboxes
-from fire_safety.model_output import captured_model_output, capturing
-from fire_safety.pipeline import analyze_v2
+from fire_safety.pipeline import analyze
 from fire_safety.schemas import (
     AnalysisFinding,
-    AnalysisFindingV2,
     AnalysisResult,
-    AnalysisResultV2,
     AnalysisStatus,
-    CheckedEvidence,
     ClauseGroup,
     DecisionPath,
-    InvestigationStatus,
-    LegalAssociation,
     LegalRelation,
-    PenaltyAssociation,
+    PenaltyPath,
 )
 from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, TimingRecorder, TimingReport, recording, stage
-
-Report = AnalysisResult | AnalysisResultV2
-ReportFinding = AnalysisFinding | AnalysisFindingV2
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +56,10 @@ _PRIORITY_META: dict[str, tuple[str, str]] = {
 }
 
 # status title + recovery hint for terminal analysis failures.
-_STATUS_META: dict[AnalysisStatus | InvestigationStatus, tuple[str, str]] = {
-    InvestigationStatus.NEEDS_EVIDENCE: ("需要补拍", "请按下方建议补充现场图片。"),
-    InvestigationStatus.FAILED: ("分析失败", "请根据失败原因检查配置或服务。"),
+_STATUS_META: dict[AnalysisStatus, tuple[str, str]] = {
+    AnalysisStatus.NEEDS_EVIDENCE: ("需要补拍", "请按下方建议补充现场图片。"),
+    AnalysisStatus.FAILED: ("分析失败", "请根据失败原因检查配置或服务。"),
     AnalysisStatus.IMAGE_UNUSABLE: ("图片无法使用", "请重新上传 JPEG / PNG / WEBP 图片。"),
-    AnalysisStatus.MODEL_FAILED: ("模型分析失败", "请稍后重试；若持续失败，请检查模型配置。"),
     AnalysisStatus.INVALID_MODEL_OUTPUT: ("模型输出无效", "请检查模型结束原因与输出协议。"),
 }
 
@@ -528,12 +518,6 @@ def _esc(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-def render_empty_html() -> str:
-    """Return the first-load placeholder shown in the result area."""
-
-    return _EMPTY_HINT_HTML
-
-
 def render_loading_html(event: RunEvent | None = None) -> str:
     label = _EVENT_LABELS[event.type if event else "preparing"]
     if event and event.attempt_id and event.attempt_id.endswith(":2"):
@@ -544,31 +528,29 @@ def render_loading_html(event: RunEvent | None = None) -> str:
     )
 
 
-def render_result_html(result: Report) -> str:
+def render_result_html(result: AnalysisResult) -> str:
     body = (
         _render_completed_html(result)
         if result.status is AnalysisStatus.COMPLETED
         else _render_status_html(result)
     )
-    if isinstance(result, AnalysisResultV2):
-        if result.review_error:
-            label = (
-                "端点未验证多图协议，已使用单轮模式"
-                if result.review_error == "unsupported_endpoint"
-                else "复核未完成，保留首轮观察"
-            )
-            body = f'<p role="status">{label} · {_esc(result.review_error)}</p>' + body
-        if result.tools:
-            details = "".join(
-                f"<li>{_esc(t.tool)} · {_esc(t.target)} {_esc(t.crop_px or '')}</li>"
-                for t in result.tools
-            )
-            body = (
-                f"<details><summary>复核材料 · {len(result.tools)} 项</summary>"
-                f"<ul>{details}</ul></details>"
-                + body
-            )
-    if not isinstance(result, AnalysisResultV2) or not result.scene_summary:
+    if result.review_error:
+        label = (
+            "端点未验证多图协议，已使用单轮模式"
+            if result.review_error == "unsupported_endpoint"
+            else "复核未完成，保留首轮观察"
+        )
+        body = f'<p role="status">{label} · {_esc(result.review_error)}</p>' + body
+    if result.tools:
+        details = "".join(
+            f"<li>{_esc(t.tool)} · {_esc(t.target)} {_esc(t.crop_px or '')}</li>"
+            for t in result.tools
+        )
+        body = (
+            f"<details><summary>复核材料 · {len(result.tools)} 项</summary>"
+            f"<ul>{details}</ul></details>" + body
+        )
+    if not result.scene_summary:
         return body
     labels = {"sufficient": "可判读", "partial": "部分可判读", "unreadable": "无法判读"}
     scope = labels.get(result.coverage, "可见范围")
@@ -644,13 +626,11 @@ def _format_seconds(seconds: float) -> str:
     return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.2f} s"
 
 
-def _has_penalties(finding: ReportFinding) -> bool:
-    if isinstance(finding, AnalysisFindingV2):
-        return any(p.penalties for c in finding.rules.clauses for p in c.paths)
-    return any(c.penalties for c in finding.legal_associations)
+def _has_penalties(finding: AnalysisFinding) -> bool:
+    return any(p.penalties for c in finding.rules.clauses for p in c.paths)
 
 
-def _render_completed_html(result: Report) -> str:
+def _render_completed_html(result: AnalysisResult) -> str:
     banner = (
         '<div class="banner banner-info">'
         f'<p class="banner-title">分析完成 · 共 {len(result.findings)} 个风险</p>'
@@ -670,7 +650,7 @@ def _render_completed_html(result: Report) -> str:
     return f'<div class="frs">{banner}{penalty_notice}{findings}</div>'
 
 
-def _render_status_html(result: Report) -> str:
+def _render_status_html(result: AnalysisResult) -> str:
     if result.status is AnalysisStatus.NO_FINDINGS:
         body = (
             f'<p class="banner-title">{_esc(result.message or "未发现明确消防风险。")}</p>'
@@ -687,7 +667,7 @@ def _render_status_html(result: Report) -> str:
     return f'<div class="frs"><div class="banner banner-error" role="alert">{body}</div></div>'
 
 
-def _render_finding_html(finding: ReportFinding) -> str:
+def _render_finding_html(finding: AnalysisFinding) -> str:
     priority_label, priority_class = _PRIORITY_META.get(
         finding.risk_priority.value, (finding.risk_priority.value, "prio-low")
     )
@@ -708,13 +688,10 @@ def _render_finding_html(finding: ReportFinding) -> str:
                 if evidence.bboxes
                 else ""
             )
-            if isinstance(evidence, CheckedEvidence):
-                prefix = _esc(evidence.evidence_id) + " · " + _esc(evidence.view_id) + " · "
-                notes = "".join(f"<p>{_esc(note)}</p>" for note in evidence.diagnostics)
-                if evidence.location_status == "scene":
-                    tag = "（场景级）"
-            else:
-                prefix, notes = "", ""
+            prefix = _esc(evidence.evidence_id) + " · " + _esc(evidence.view_id) + " · "
+            notes = "".join(f"<p>{_esc(note)}</p>" for note in evidence.diagnostics)
+            if evidence.location_status == "scene":
+                tag = "（场景级）"
             parts.append(f"<li>{prefix}{_esc(evidence.text)}{tag}{notes}</li>")
         parts.append("</ul></div>")
 
@@ -723,41 +700,30 @@ def _render_finding_html(finding: ReportFinding) -> str:
     parts.append(f'<p class="mech">风险机理：{_esc(finding.risk_mechanism)}</p>')
     parts.append("</div>")
 
-    if isinstance(finding, AnalysisFindingV2):
-        rules = finding.rules
-        warnings = rules.warnings
-        if finding.candidates:
-            labels = {"supported": "证据支持", "unresolved": "待核实", "rejected": "已排除"}
-            parts.append('<div class="sec"><span class="sec-label">代码依据</span><ul>')
-            for candidate in finding.candidates:
-                refs = "、".join(candidate.evidence_ids) or "无引用"
-                parts.append(
-                    f"<li>{labels[candidate.support]} · <code>{_esc(candidate.issue_code)}</code>"
-                    f" · {_esc(refs)} · {_esc('，'.join(candidate.reasons))}</li>"
-                )
-            parts.append("</ul></div>")
-        if rules.clauses:
-            parts.append('<div class="sec"><span class="sec-label">相关法规</span>')
-            if finding.code_source == "unverified_model_suggestion":
-                parts.append('<p class="mech">依据模型建议的问题代码关联，尚未经现场核实。</p>')
-            parts.extend(_render_clause_html(c) for c in rules.clauses[:3])
-            if len(rules.clauses) > 3:
-                parts.append(
-                    '<details class="more-laws">'
-                    f"<summary>查看其余 {len(rules.clauses) - 3} 条法规</summary>"
-                )
-                parts.extend(_render_clause_html(c) for c in rules.clauses[3:])
-                parts.append("</details>")
-            parts.append("</div>")
-        actions = [a.text for a in rules.actions]
-    else:
-        warnings = finding.rule_warnings
-        if finding.legal_associations:
-            parts.append('<div class="sec"><span class="sec-label">相关法规</span>')
-            parts.extend(_render_clause_html(law) for law in finding.legal_associations)
-            parts.append("</div>")
-        actions = [finding.recommended_action]
-
+    rules = finding.rules
+    warnings = rules.warnings
+    if finding.candidates:
+        labels = {"supported": "证据支持", "unresolved": "待核实", "rejected": "已排除"}
+        parts.append('<div class="sec"><span class="sec-label">代码依据</span><ul>')
+        for candidate in finding.candidates:
+            refs = "、".join(candidate.evidence_ids) or "无引用"
+            parts.append(
+                f"<li>{labels[candidate.support]} · <code>{_esc(candidate.issue_code)}</code>"
+                f" · {_esc(refs)} · {_esc('，'.join(candidate.reasons))}</li>"
+            )
+        parts.append("</ul></div>")
+    if rules.clauses:
+        parts.append('<div class="sec"><span class="sec-label">相关法规</span>')
+        parts.extend(_render_clause_html(c) for c in rules.clauses[:3])
+        if len(rules.clauses) > 3:
+            parts.append(
+                '<details class="more-laws">'
+                f"<summary>查看其余 {len(rules.clauses) - 3} 条法规</summary>"
+            )
+            parts.extend(_render_clause_html(c) for c in rules.clauses[3:])
+            parts.append("</details>")
+        parts.append("</div>")
+    actions = [a.text for a in rules.actions]
     parts.append('<div class="sec"><span class="sec-label">整改建议</span>')
     parts.extend(f"<p>{_esc(text)}</p>" for text in actions)
     parts.append("</div>")
@@ -776,8 +742,8 @@ def _render_finding_html(finding: ReportFinding) -> str:
     return "".join(parts)
 
 
-def _render_clause_html(law: LegalAssociation | ClauseGroup) -> str:
-    paths = law.paths if isinstance(law, ClauseGroup) else [law]
+def _render_clause_html(law: ClauseGroup) -> str:
+    paths = law.paths
     citation = (
         '<details class="clause">'
         "<summary>"
@@ -790,18 +756,15 @@ def _render_clause_html(law: LegalAssociation | ClauseGroup) -> str:
     return citation + "".join(_render_path_html(path) for path in paths)
 
 
-def _render_path_html(path: LegalAssociation | DecisionPath) -> str:
+def _render_path_html(path: DecisionPath) -> str:
     if path.relation is LegalRelation.DIRECT:
         rel_class, rel_text = "rel-direct", "直接相关"
     else:
         rel_class, rel_text = "rel-conditional", "条件相关"
     parts = ['<div class="rule-path"><div class="rule-path-head">']
-    if isinstance(path, DecisionPath):
-        parts.append(
-            f"<strong>{_esc(path.display_name)}</strong><code>{_esc(path.issue_code)}</code>"
-        )
-        if path.evidence_ids:
-            parts.append(f"<span>证据 {_esc('、'.join(path.evidence_ids))}</span>")
+    parts.append(f"<strong>{_esc(path.display_name)}</strong><code>{_esc(path.issue_code)}</code>")
+    if path.evidence_ids:
+        parts.append(f"<span>证据 {_esc('、'.join(path.evidence_ids))}</span>")
     parts.append(f'<span class="rel {rel_class}">{rel_text}</span></div>')
     if path.missing_conditions:
         parts.append('<ul class="missing-cond">')
@@ -814,7 +777,7 @@ def _render_path_html(path: LegalAssociation | DecisionPath) -> str:
     return "".join(parts)
 
 
-def _render_penalty_html(penalty: PenaltyAssociation) -> str:
+def _render_penalty_html(penalty: PenaltyPath) -> str:
     conditions = "".join(f"<li>{_esc(item)}</li>" for item in penalty.missing_conditions)
     conditions_html = (
         f'<ul class="missing-cond"><li><strong>处罚适用还需确认：</strong></li>{conditions}</ul>'
@@ -834,7 +797,7 @@ def _render_penalty_html(penalty: PenaltyAssociation) -> str:
     )
 
 
-def _annotated_for_result(prepared: PreparedImage, result: Report) -> Image.Image | None:
+def _annotated_for_result(prepared: PreparedImage, result: AnalysisResult) -> Image.Image | None:
     """Draw finding bboxes onto the prepared image, or None for error results."""
 
     if result.status not in (AnalysisStatus.COMPLETED, AnalysisStatus.NO_FINDINGS):
@@ -850,11 +813,7 @@ def _annotated_for_result(prepared: PreparedImage, result: Report) -> Image.Imag
 def _log_timing(status: str, timing: TimingReport, settings: Settings) -> None:
     """Emit one grep-able latency line per click for offline comparison."""
 
-    method = {
-        "llamacpp": "Llama.cpp",
-        "dashscope": "阿里云百炼",
-        "vllm": "vLLM",
-    }[settings.qwen_provider]
+    method = METHOD_NAMES[settings.qwen_provider]
     logger.info(
         "[耗时] method=%s model=%s status=%s %s",
         method,
@@ -878,9 +837,9 @@ async def _run_analysis_event(
     annotated = None
     drawing_notice = ""
     status = "failed"
-    with capturing(), recording(recorder):
+    with recording(recorder):
         try:
-            result = await analyze_v2(image_path, settings=app_settings, run=run)
+            result = await analyze(image_path, settings=app_settings, run=run)
             status = result.status.value
             with stage(POST_MODEL_STAGE):
                 if run.prepared:
@@ -890,7 +849,7 @@ async def _run_analysis_event(
                         logger.exception("标注绘制失败 run_id=%s", run.run_id)
                         drawing_notice = '<p role="alert">标注图生成失败，文字报告仍可查看。</p>'
                 result_html = render_result_html(result)
-            raw_output = captured_model_output()
+            raw_output = run.outputs[0] if run.outputs else None
         except asyncio.CancelledError:
             status = "cancelled"
             raise
@@ -1056,7 +1015,6 @@ def _ensure_localhost_proxy_bypass() -> None:
 __all__ = [
     "build_app",
     "launch_app",
-    "render_empty_html",
     "render_loading_html",
     "render_model_output_html",
     "render_result_html",

@@ -4,7 +4,6 @@ import json
 
 import pytest
 
-import fire_safety.risk_packs as risk_packs
 from fire_safety.risk_packs import RuleDataError, load_risk_pack_catalog
 
 
@@ -138,28 +137,6 @@ def test_penalty_binding_requires_matching_legal_binding_pair(tmp_path) -> None:
 
     with pytest.raises(RuleDataError, match="no matching legal binding"):
         load_risk_pack_catalog(tmp_path)
-
-
-def test_default_and_explicit_risk_pack_loaders_share_the_catalog_builder(
-    tmp_path, monkeypatch
-) -> None:
-    _write_pack(tmp_path, "pack", "pack", "CODE")
-    calls = []
-    original = risk_packs._build_rule_catalog
-
-    def recording_builder(**kwargs):
-        calls.append(kwargs["catalog_id"])
-        return original(**kwargs)
-
-    monkeypatch.setattr(risk_packs, "_build_rule_catalog", recording_builder)
-
-    risk_packs.load_rule_catalog()
-    risk_packs.load_risk_pack_catalog(tmp_path)
-
-    assert calls == [
-        "cn-mainland-electrical-v1+cn-mainland-fire-v1.2+cn-mainland-penalties-v1",
-        "pack-catalog",
-    ]
 
 
 def _write_pack(tmp_path, directory_name, pack_id, code, *, enabled=True):

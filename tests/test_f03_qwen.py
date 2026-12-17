@@ -9,22 +9,21 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from conftest import VALID_VISUAL_OUTPUT
 from openai import APIConnectionError, AsyncOpenAI
 from PIL import Image
 from pydantic import ValidationError
 
+from fire_safety import PROJECT_ROOT
 from fire_safety.image import PreparedImage, prepare_image
-from fire_safety.qwen import (
+from fire_safety.models import (
     InvalidModelOutputError,
     QwenConfigurationError,
     QwenRequestError,
-    QwenStatus,
-    analyze_image,
     build_visual_prompt,
+    request_investigation,
 )
 from fire_safety.risk_packs import IssueCodeDefinition, RuleCatalog
-from fire_safety.schemas import VisualInvestigation, load_visual_investigation_schema
+from fire_safety.schemas import Investigation
 from fire_safety.settings import Settings
 
 
@@ -35,7 +34,7 @@ def prepared_image() -> PreparedImage:
 
 
 def valid_response_json() -> str:
-    return json.dumps(VALID_VISUAL_OUTPUT, ensure_ascii=False)
+    return (PROJECT_ROOT / "examples/single_pass.example.json").read_text(encoding="utf8")
 
 
 DEFAULT_RESPONSE = object()
@@ -120,9 +119,13 @@ def run_analysis(
     completions: FakeCompletions,
     *,
     settings: Settings | None = None,
-) -> VisualInvestigation:
+) -> Investigation:
     client = cast(AsyncOpenAI, FakeClient(completions))
-    return asyncio.run(analyze_image(prepared_image(), settings or configured_settings(), client))
+    return asyncio.run(
+        request_investigation(
+            prepared_image(), settings=settings or configured_settings(), client=client
+        )
+    )
 
 
 def test_prompt_injects_issue_code_catalog() -> None:
@@ -158,12 +161,14 @@ def test_prompt_uses_the_injected_rule_catalog() -> None:
     assert "`PASSAGE_OBSTRUCTED`" not in prompt
 
 
-def test_analyze_image_sends_one_strict_structured_request() -> None:
+def test_request_investigation_sends_one_strict_structured_request() -> None:
     completions = FakeCompletions()
     image = prepared_image()
     client = cast(AsyncOpenAI, FakeClient(completions))
 
-    result = asyncio.run(analyze_image(image, configured_settings(), client))
+    result = asyncio.run(
+        request_investigation(image, settings=configured_settings(), client=client)
+    )
 
     assert result.findings[0].finding_id == "F1"
     assert len(completions.calls) == 1
@@ -174,9 +179,9 @@ def test_analyze_image_sends_one_strict_structured_request() -> None:
     assert request["response_format"] == {
         "type": "json_schema",
         "json_schema": {
-            "name": "visual_investigation",
+            "name": "single_pass",
             "strict": True,
-            "schema": load_visual_investigation_schema(),
+            "schema": Investigation.model_json_schema(),
         },
     }
     assert request["stream"] is True
@@ -187,7 +192,7 @@ def test_analyze_image_sends_one_strict_structured_request() -> None:
     image_url = image_content["image_url"]["url"]
     prefix, encoded = image_url.split(",", maxsplit=1)
     assert prefix == "data:image/png;base64"
-    assert base64.b64decode(encoded) == image.qwen_bytes
+    assert base64.b64decode(encoded) == image.image_bytes
 
 
 def test_default_dashscope_request_sends_default_pixels_without_reasoning() -> None:
@@ -288,26 +293,24 @@ def test_missing_configuration_fails_before_request() -> None:
 
     with pytest.raises(QwenConfigurationError) as error:
         asyncio.run(
-            analyze_image(
+            request_investigation(
                 prepared_image(),
-                Settings(qwen_base_url=None, qwen_api_key=None, _env_file=None),
-                client,
+                settings=Settings(qwen_base_url=None, qwen_api_key=None, _env_file=None),
+                client=client,
             )
         )
 
-    assert error.value.status is QwenStatus.MODEL_FAILED
     assert error.value.reason == "missing_qwen_configuration"
     assert completions.calls == []
 
 
-def test_provider_error_maps_to_model_failed() -> None:
+def test_provider_error_is_not_retried() -> None:
     request = httpx.Request("POST", "https://qwen.example/v1/chat/completions")
     completions = FakeCompletions(error=APIConnectionError(request=request))
 
     with pytest.raises(QwenRequestError) as error:
         run_analysis(completions)
 
-    assert error.value.status is QwenStatus.MODEL_FAILED
     assert error.value.reason == "request_failed"
     assert len(completions.calls) == 1
 
@@ -317,24 +320,19 @@ def test_provider_error_maps_to_model_failed() -> None:
     [
         "not json",
         json.dumps({"scene_summary": "场景", "regions": []}),
-        valid_response_json().replace("[120, 410, 810, 950]", "[120, 410, 1001, 950]"),
+        valid_response_json().replace('"observed"', '"invalid"'),
     ],
 )
 def test_invalid_structured_content_maps_to_invalid_model_output(content: str) -> None:
     with pytest.raises(InvalidModelOutputError) as error:
         run_analysis(FakeCompletions(content=content))
 
-    assert error.value.status is QwenStatus.INVALID_MODEL_OUTPUT
     assert error.value.reason == "schema_validation_failed"
 
 
-def test_array_wrapped_valid_content_is_unwrapped() -> None:
-    wrapped = f"[{valid_response_json()}]"
-
-    investigation = run_analysis(FakeCompletions(content=wrapped))
-
-    assert investigation.findings[0].finding_id == "F1"
-    assert investigation.scene_summary == VALID_VISUAL_OUTPUT["scene_summary"]
+def test_array_response_is_invalid():
+    with pytest.raises(InvalidModelOutputError):
+        run_analysis(FakeCompletions(content=f"[{valid_response_json()}]"))
 
 
 @pytest.mark.parametrize("content", ["", None, []])
@@ -344,5 +342,4 @@ def test_missing_response_content_maps_to_invalid_model_output(content: Any) -> 
     with pytest.raises(InvalidModelOutputError) as error:
         run_analysis(completions)
 
-    assert error.value.status is QwenStatus.INVALID_MODEL_OUTPUT
     assert error.value.reason == "missing_response_content"

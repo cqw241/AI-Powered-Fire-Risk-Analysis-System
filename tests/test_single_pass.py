@@ -13,10 +13,9 @@ from test_f03_qwen import FakeClient, FakeCompletions, configured_settings, prep
 
 from fire_safety import PROJECT_ROOT, models, pipeline, ui
 from fire_safety.events import Run
-from fire_safety.model_output import capture_model_output
-from fire_safety.pipeline import analyze_v2, to_v1
-from fire_safety.rules import RuleDataError, get_rule_catalog
-from fire_safety.schemas import AnalysisResultV2, Investigation, load_analysis_result_schema
+from fire_safety.pipeline import analyze
+from fire_safety.risk_packs import RuleDataError, load_risk_pack_catalog
+from fire_safety.schemas import AnalysisResult, Investigation
 from fire_safety.vocabulary import PREREQUISITES
 
 
@@ -30,11 +29,10 @@ def visual():
 
 
 def local(payload):
-    async def response(*args, **kwargs):
-        return payload
-
     run = Run()
-    result = asyncio.run(analyze_v2(prepared_image(), qwen_analyzer=response, run=run))
+    with pytest.MonkeyPatch.context() as mp:
+        install(mp, FakeCompletions(content=json.dumps(payload)))
+        result = asyncio.run(analyze(prepared_image(), settings=configured_settings(), run=run))
     check_events(run, result.status)
     return result
 
@@ -59,13 +57,13 @@ def install(monkeypatch, completions):
 def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visual):
     schema = read("schemas/single_pass.schema.json")
     assert schema == Investigation.model_json_schema()
-    assert set(PREREQUISITES) == {item.code for item in get_rule_catalog().issue_codes}
+    assert set(PREREQUISITES) == {item.code for item in load_risk_pack_catalog().issue_codes}
     jsonschema.validate(visual, schema)
     output = json.dumps(visual)
     completions = FakeCompletions(content=output)
     install(monkeypatch, completions)
     settings = configured_settings().model_copy(update={"qwen_provider": provider})
-    catalog = get_rule_catalog().model_copy(deep=True)
+    catalog = load_risk_pack_catalog().model_copy(deep=True)
     runs = []
     for definition in ("仅第一版目录", "仅第二版目录"):
         run = Run()
@@ -73,7 +71,7 @@ def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visua
         item = next(item for item in catalog.issue_codes if item.code == "PASSAGE_OBSTRUCTED")
         item.definition = item.default_action = definition
         report = asyncio.run(
-            analyze_v2(prepared_image(), settings=settings, run=run, rule_catalog=catalog)
+            analyze(prepared_image(), settings=settings, run=run, rule_catalog=catalog)
         )
         check_events(run, "completed")
         assert len(completions.calls) == len(runs)
@@ -107,12 +105,11 @@ def test_examples_and_per_code_support(visual):
     assert {p.issue_code: p.evidence_ids for p in paths} == refs
     assert "XFF-60-1-5" not in result.model_dump_json()
     assert "待核实" in ui.render_result_html(result)
-    schema = read("schemas/analysis_result.v2.schema.json")
+    schema = read("schemas/analysis_result.schema.json")
     jsonschema.validate(result.to_payload(), schema)
-    example = read("examples/analysis_result.v2.1.example.json")
+    example = read("examples/analysis_result.example.json")
     jsonschema.validate(example, schema)
-    assert AnalysisResultV2.model_validate(example).findings == result.findings
-    jsonschema.validate(to_v1(result).to_payload(), load_analysis_result_schema())
+    assert AnalysisResult.model_validate(example).findings == result.findings
 
 
 @pytest.mark.parametrize(
@@ -181,16 +178,12 @@ def test_missing_and_ambiguous_ids(visual):
         ("unreadable", "needs_evidence"),
     ],
 )
-def test_readability_and_v1_projection(visual, coverage, status):
+def test_readability(visual, coverage, status):
     visual.update(coverage=coverage, findings=[])
     result = local(visual)
     assert result.status == status
     if status == "needs_evidence":
         assert result.retake and "补拍" in ui.render_result_html(result)
-        assert to_v1(result).status == "image_unusable"
-    else:
-        assert to_v1(result).status == "no_findings"
-    jsonschema.validate(to_v1(result).to_payload(), load_analysis_result_schema())
 
 
 def test_partial_image_needs_an_observed_fact(visual):
@@ -215,14 +208,13 @@ def test_preflight_does_not_open_a_client(monkeypatch, case):
     if case == "configuration":
         settings.qwen_api_key = None
     if case == "rules":
-        monkeypatch.setattr(pipeline, "get_rule_catalog", broken)
+        monkeypatch.setattr(pipeline, "load_risk_pack_catalog", broken)
     run = Run()
     image = b"bad" if case == "image" else prepared_image()
-    result = asyncio.run(analyze_v2(image, settings=settings, run=run))
+    result = asyncio.run(analyze(image, settings=settings, run=run))
     assert result.failure.stage == case and not result.failure.retryable
     assert not run.attempt_id
     check_events(run, "image_unusable" if case == "image" else "failed")
-    assert to_v1(result).status == ("image_unusable" if case == "image" else "model_failed")
 
 
 @pytest.mark.parametrize("finish", [None, "length", "content_filter", "tool_calls"])
@@ -243,7 +235,7 @@ def test_non_stop_even_with_complete_json_cannot_publish_negative(monkeypatch, v
 
     install(monkeypatch, SimpleNamespace(create=create))
     run = Run()
-    result = asyncio.run(analyze_v2(prepared_image(), settings=configured_settings(), run=run))
+    result = asyncio.run(analyze(prepared_image(), settings=configured_settings(), run=run))
     check_events(run, "invalid_model_output")
     assert result.finish_reason == finish and result.failure.reason == "incomplete_stream"
     assert run.response_sha256
@@ -253,7 +245,7 @@ def test_protocol_rejection_does_not_retry_or_switch_modes(monkeypatch):
     response = httpx.Response(400, request=httpx.Request("POST", "https://example.test"))
     completions = FakeCompletions(error=BadRequestError("invalid", response=response, body=None))
     install(monkeypatch, completions)
-    result = asyncio.run(analyze_v2(prepared_image(), settings=configured_settings()))
+    result = asyncio.run(analyze(prepared_image(), settings=configured_settings()))
     assert result.failure.reason == "protocol_rejected" and not result.failure.retryable
     assert "json_schema" in result.message
     assert len(completions.calls) == 1
@@ -272,7 +264,7 @@ def test_explicit_json_mode_and_timeout(monkeypatch):
             "qwen_response_format": "json_object",
         }
     )
-    result = asyncio.run(analyze_v2(prepared_image(), settings=settings))
+    result = asyncio.run(analyze(prepared_image(), settings=settings))
     assert result.failure.reason == "timeout" and result.failure.retryable
 
 
@@ -322,9 +314,9 @@ def test_late_result_after_input_change_or_clear(tmp_path, monkeypatch, visual, 
             except asyncio.CancelledError:
                 # Simulate a transport returning a late completion despite cancellation.
                 await release.wait()
-            capture_model_output("STALE")
+            run.outputs.append("STALE")
             return Investigation.model_validate(visual)
-        capture_model_output("CURRENT")
+        run.outputs.append("CURRENT")
         return Investigation.model_validate(dict(visual, findings=[]))
 
     async def collect(path):
@@ -382,7 +374,7 @@ def test_frozen_holdout_and_contract(monkeypatch, visual):
     )
     install(monkeypatch, FakeCompletions(content=json.dumps(visual)))
     run = Run()
-    asyncio.run(analyze_v2(prepared_image(), settings=settings, run=run))
+    asyncio.run(analyze(prepared_image(), settings=settings, run=run))
     assert run.prompt_sha256 == spec["prompt_sha256"]
     assert run.schema_sha256 == spec["schema_sha256"]
     assert run.snapshot_id.endswith(spec["snapshot_sha256"])
@@ -407,10 +399,10 @@ def test_corrupted_injected_catalog_does_not_send(monkeypatch):
         pytest.fail("damaged catalog opened a client")
 
     monkeypatch.setattr(models, "AsyncOpenAI", fail)
-    catalog = get_rule_catalog()
+    catalog = load_risk_pack_catalog()
     catalog.bindings[0].clause_id = "unknown"
     result = asyncio.run(
-        analyze_v2(
+        analyze(
             prepared_image(),
             settings=configured_settings(),
             rule_catalog=catalog,
