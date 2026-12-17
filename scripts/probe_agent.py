@@ -1,54 +1,58 @@
-"""One billable synthetic multi-image protocol check."""
+"""Explicit billable verification of a crop round trip using only a generated image."""
 
+import argparse
 import asyncio
+import re
 from io import BytesIO
 
 from PIL import Image, ImageDraw
 
 from fire_safety.events import Run
-from fire_safety.image import prepare_image
-from fire_safety.models import _image_data_url, request_investigation
+from fire_safety.pipeline import analyze
+from fire_safety.providers import record_capability
 from fire_safety.settings import get_settings
 
 
-def picture(image):
-    buf = BytesIO()
-    image.save(buf, "PNG")
-    return prepare_image(buf.getvalue())
-
-
-async def main():
+async def main(protocol: str) -> None:
+    settings = get_settings().model_copy(
+        update={
+            "agent_protocol": protocol,
+            "agent_max_requests": 3,
+            "agent_max_crops": 2,
+        }
+    )
     image = Image.new("RGB", (640, 320), "white")
     draw = ImageDraw.Draw(image)
     draw.rectangle((45, 45, 275, 275), fill="blue")
     draw.ellipse((365, 45, 595, 275), fill="red")
-    context = []
-    for i, x in enumerate([320, 0], 1):
-        crop = picture(image.crop((x, 0, x + 320, 320)))
-        context.extend(
-            [
-                {"type": "text", "text": f"crop-{i}"},
-                {"type": "image_url", "image_url": {"url": _image_data_url(crop)}},
-            ]
+    buf = BytesIO()
+    image.save(buf, "PNG")
+    run = Run(
+        focus=(
+            "合成图协议检查。第一轮请调用 crop_image，裁剪原图右半部 [500,0,1000,1000]。"
+            "收到局部图后立即结束复核。scene_summary 只写局部视图编号、颜色和形状，"
+            "格式为“编号 颜色形状”，用中文描述图形。"
         )
-    context.append(
-        {
-            "type": "text",
-            "text": "请在 scene_summary 开头按 crop-1、crop-2 顺序仅写出颜色，用逗号分隔。",
-        }
     )
-    run = Run(mode="agent")
-    result = await request_investigation(
-        picture(image), settings=get_settings(), context=context, run=run
-    )
-    print(result.scene_summary, run.attempts)
-    if not (
-        0 <= result.scene_summary.find("红") < result.scene_summary.find("蓝")
-        and not result.requests
-        and run.attempts[0].get("completion_tokens")
+    result = await analyze(buf.getvalue(), settings=settings, run=run)
+    print(protocol, result.status, f"请求 {len(run.attempts)} 次，裁剪 {len(result.tools)} 张")
+    if result.failure or result.review_error:
+        print(result.failure.reason if result.failure else result.review_error)
+    if (
+        result.failure
+        or result.review_error
+        or len(run.attempts) != 2
+        or len(result.tools) != 1
+        or result.tools[0].crop_px != (320, 0, 640, 320)
+        or not re.fullmatch(r"crop-1[\s：:]*红色?\s*圆[形圈]?。?", result.scene_summary or "")
+        or run.finish_reason != "stop"
     ):
-        raise SystemExit("多图协议未通过")
+        raise SystemExit("复核协议未通过，未更新本地能力记录。")
+    record_capability(settings, protocol)
+    print(f"已验证并记录 {protocol}。")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--protocol", required=True, choices=["native", "structured"])
+    asyncio.run(main(parser.parse_args().protocol))

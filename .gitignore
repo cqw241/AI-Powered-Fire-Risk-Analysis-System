@@ -8,3 +8,4 @@ __pycache__/
 dist/
 *.egg-info/
 model_calls.jsonl
+.agent-capabilities/

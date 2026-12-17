@@ -14,10 +14,11 @@ from typing import Any
 import gradio as gr
 from PIL import Image
 
-from fire_safety.call_log import METHOD_NAMES, append_call_record
+from fire_safety.call_log import append_call_record
 from fire_safety.events import Run, RunEvent
 from fire_safety.image import PreparedImage, draw_bboxes
 from fire_safety.pipeline import analyze
+from fire_safety.providers import METHOD_NAMES
 from fire_safety.schemas import (
     AnalysisFinding,
     AnalysisResult,
@@ -523,8 +524,10 @@ def _esc(value: object) -> str:
 
 def render_loading_html(event: RunEvent | None = None) -> str:
     label = _EVENT_LABELS[event.type if event else "preparing"]
-    if event and event.attempt_id and event.attempt_id.endswith(":2"):
-        label = "第 2 轮复核 · " + label
+    if event and event.attempt_id:
+        number = event.attempt_id.rsplit(":", 1)[-1]
+        if number.isdecimal() and number != "1":
+            label = f"第 {number} 轮复核 · " + label
     return (
         '<div class="frs"><div class="banner banner-info" role="status" aria-live="polite">'
         f'<p class="banner-title">{label}</p></div></div>'
@@ -539,9 +542,9 @@ def render_result_html(result: AnalysisResult) -> str:
     )
     if result.review_error:
         label = (
-            "端点未验证多图协议，已使用单轮模式"
+            "未找到该端点的复核能力记录，本次只分析原图"
             if result.review_error == "unsupported_endpoint"
-            else "复核未完成，保留首轮观察"
+            else "复核未完成，保留最近一次完整观察"
         )
         body = f'<p role="status">{label} · {_esc(result.review_error)}</p>' + body
     if result.tools:
@@ -588,21 +591,15 @@ def render_timing_html(timing: TimingReport | None = None) -> str:
     )
 
 
-def render_model_output_html(text: str | None = None) -> str:
-    """Render the model's untouched response as its own collapsible panel.
-
-    The point of the panel is that nothing is added, removed, or reformatted —
-    a reader comparing it with the findings above can see whether the model
-    answered wrongly or answered faithfully and was dropped later. Only HTML
-    escaping sits between the captured text and the page.
-    """
-
+def render_model_output_html(text: str | None = None, *, tool_calls: bool = False) -> str:
+    """Label reassembled tool deltas separately from the unmodified report body."""
+    title = "工具调用记录" if tool_calls else "模型输出原文"
     if not text:
         return ""
     return (
         '<div class="frs"><details class="raw">'
         "<summary>"
-        '<span class="raw-title">模型输出原文</span>'
+        f'<span class="raw-title">{title}</span>'
         "</summary>"
         f'<pre class="raw-text">{_esc(text)}</pre>'
         "</details></div>"
@@ -874,7 +871,6 @@ async def _run_analysis_event(
                         logger.exception("标注绘制失败 run_id=%s", run.run_id)
                         drawing_notice = '<p role="alert">标注图生成失败，文字报告仍可查看。</p>'
                 result_html = render_result_html(result)
-            raw_output = run.outputs[0] if run.outputs else None
         except asyncio.CancelledError:
             status = "cancelled"
             raise
@@ -892,13 +888,12 @@ async def _run_analysis_event(
         drawing_notice
         + result_html
         + render_timing_html(timing)
-        + (
-            "".join(
-                f"<h4>第 {i} 轮</h4>" + render_model_output_html(text)
-                for i, text in enumerate(run.outputs, 1)
+        + "".join(
+            (f"<h4>第 {i + 1} 轮</h4>" if len(run.outputs) > 1 else "")
+            + render_model_output_html(
+                text, tool_calls=i < len(run.attempts) and bool(run.attempts[i].get("tool_calls"))
             )
-            if len(run.outputs) > 1
-            else render_model_output_html(raw_output)
+            for i, text in enumerate(run.outputs)
         )
     )
 

@@ -8,6 +8,7 @@ from hashlib import sha256
 from fire_safety import PROJECT_ROOT
 from fire_safety.events import Run
 from fire_safety.pipeline import analyze
+from fire_safety.providers import select_protocol
 from fire_safety.risk_packs import load_risk_pack_catalog
 from fire_safety.settings import get_settings
 
@@ -34,6 +35,15 @@ async def evaluate(modes, dev, focus):
             )
         }
     )
+    settings = settings.model_copy(
+        update={
+            "agent_max_requests": min(
+                settings.agent_max_requests, spec["budget"]["max_requests_per_image"]
+            )
+        }
+    )
+    if "C" in modes and select_protocol(settings) == "off":
+        raise ValueError("Mode C requires a verified or explicitly configured tool protocol")
     catalog = load_risk_pack_catalog()
     assert sha256(catalog.model_dump_json().encode()).hexdigest() == spec["snapshot_sha256"]
     files = {
@@ -57,8 +67,8 @@ async def evaluate(modes, dev, focus):
             if focus:
                 run.focus = focus
 
-            config = settings.model_copy(
-                update={"analysis_mode": "agent" if mode == "C" else "single_pass"}
+            config = (
+                settings if mode == "C" else settings.model_copy(update={"agent_protocol": "off"})
             )
             result = await analyze(
                 path,
@@ -84,15 +94,14 @@ async def evaluate(modes, dev, focus):
             )
             usage = [[a.get("prompt_tokens"), a.get("completion_tokens")] for a in run.attempts]
             pending = bool(
-                result.retake
-                or result.failure
-                or any(f.status == "pending" for f in fs)
+                result.retake or result.failure or any(f.status == "pending" for f in fs)
             )
             print(
                 json.dumps(
                     dict(
                         scene=scene,
                         mode=mode,
+                        protocol=run.protocol,
                         status=result.status,
                         codes=codes,
                         penalties=penalties,

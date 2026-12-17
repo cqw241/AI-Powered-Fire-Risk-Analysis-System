@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "question": {
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+    },
+    "bbox_1000": {
+      "items": {
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Bbox 1000",
+      "type": "array"
+    }
+  },
+  "required": [
+    "question",
+    "bbox_1000"
+  ],
+  "title": "CropArguments",
+  "type": "object"
+}

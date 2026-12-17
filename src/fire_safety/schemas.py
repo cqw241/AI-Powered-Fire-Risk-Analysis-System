@@ -107,15 +107,20 @@ class Investigation(VisualModel):
         return self
 
 
-class ToolRequest(VisualModel):
-    tool: Literal["crop_image"]
+class CropArguments(VisualModel):
     question: NonEmptyStr
-    bbox_1000: list[StrictInt]
+    bbox_1000: NormalizedBBox
 
 
-class AgentTurn(Investigation):
-    action: Literal["review", "submit_findings", "request_more_evidence"]
+class ToolRequest(CropArguments):
+    tool: Literal["crop_image"]
+
+
+class AgentTurn(VisualModel):
+    """Fallback wire format for multi-image endpoints without function calling."""
+
     requests: list[ToolRequest]
+    report: Investigation | None
 
 
 class ToolResult(VisualModel):

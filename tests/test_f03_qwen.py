@@ -106,6 +106,8 @@ class FakeClient:
 
 def configured_settings() -> Settings:
     return Settings(
+        _env_file=None,
+        agent_protocol="off",
         qwen_base_url="https://qwen.example/v1",
         qwen_api_key="test-key",
         qwen_model="qwen-test-model",

@@ -25,8 +25,13 @@ class Settings(BaseSettings):
     qwen_base_url: str | None = None
     qwen_api_key: SecretStr | None = None
     qwen_model: str = "Qwen3.8-27B"
-    qwen_provider: Literal["dashscope", "llamacpp", "vllm"] = "dashscope"
-    analysis_mode: Literal["single_pass", "agent"] = "single_pass"
+    qwen_provider: Literal["dashscope", "llamacpp", "vllm", "openai"] = "dashscope"
+    # Legacy switch only. New configurations declare endpoint capabilities.
+    analysis_mode: Literal["single_pass", "agent"] | None = None
+    agent_protocol: Literal["auto", "off", "structured", "native"] = "auto"
+    agent_max_requests: int = Field(default=4, ge=1)
+    agent_max_crops: int = Field(default=4, ge=0)
+    agent_capability_dir: Path = PROJECT_ROOT / ".agent-capabilities"
     qwen_response_format: Literal["json_schema", "json_object"] = "json_schema"
     qwen_timeout_seconds: float = Field(default=120, gt=0, allow_inf_nan=False)
     qwen_max_tokens: int = Field(default=8192, gt=0)

@@ -302,7 +302,7 @@ def test_late_result_after_input_change_or_clear(tmp_path, monkeypatch, visual, 
     session = ui.AnalysisSession()
     traces = []
 
-    async def slow(*args, run, **kwargs):
+    async def slow(image, settings, catalog, run):
         traces.append(run)
         run.emit("request_started")
         if len(traces) == 1:
@@ -336,7 +336,7 @@ def test_late_result_after_input_change_or_clear(tmp_path, monkeypatch, visual, 
             assert annotated is None
             assert not any(x in body for x in ["STALE", "XFF-28", "模型输出原文", "本次耗时"])
 
-    monkeypatch.setattr(pipeline, "request_investigation", slow)
+    monkeypatch.setattr(pipeline.agent, "investigate", slow)
     asyncio.run(exercise())
     check_events(traces[0], "cancelled")
     if replace:
