@@ -37,11 +37,17 @@ class VisualModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class FindingStatus(StrEnum):
+    RISK = "risk"
+    PENDING = "pending"
+    EXCLUDED = "excluded"
+
+
 class Observation(VisualModel):
     evidence_id: NonEmptyStr
     view_id: NonEmptyStr
     text: NonEmptyStr
-    certainty: Literal["observed", "uncertain", "contradicted"]
+    role: Literal["basis", "counterevidence", "unknown"]
     scope: Literal["region", "scene"]
     region_ids: list[NonEmptyStr]
 
@@ -54,16 +60,21 @@ class CandidateRef(VisualModel):
 class ObservedFinding(VisualModel):
     finding_id: NonEmptyStr
     title: NonEmptyStr
-    risk_mechanism: NonEmptyStr
-    risk_priority: RiskPriority
     evidence: Annotated[list[Observation], Field(min_length=1)]
+    verdict: FindingStatus
+    rationale: NonEmptyStr
+    risk_priority: RiskPriority | None
     candidates: list[CandidateRef]
-    limitations: list[NonEmptyStr]
+
+    @model_validator(mode="after")
+    def priority_for_risks(self) -> ObservedFinding:
+        if (self.verdict == FindingStatus.RISK) != (self.risk_priority is not None):
+            raise ValueError("仅成立的风险需要优先级")
+        return self
 
 
 class ObservedRegion(VisualModel):
     region_id: NonEmptyStr
-    label: NonEmptyStr
     # Geometry is checked separately so a bad box cannot erase a textual finding.
     bbox_1000: list[StrictInt]
 
@@ -189,20 +200,14 @@ class CheckedEvidence(Observation):
     location_status: Literal["located", "scene", "broken"]
     diagnostics: list[NonEmptyStr]
 
-
-class FindingStatus(StrEnum):
-    RISK = "risk"
-    PENDING = "pending"
-    EXCLUDED = "excluded"
+    @property
+    def is_valid_basis(self) -> bool:
+        return self.role == "basis" and self.location_status != "broken"
 
 
 class CodeCandidate(CandidateRef):
-    status: Literal["eligible", "unknown", "pending", "excluded"]
+    status: Literal["eligible", "unknown", "invalid", "not_evaluated"]
     reason: NonEmptyStr
-
-    @property
-    def supports_risk(self) -> bool:
-        return self.status in ("eligible", "unknown")
 
 
 class OriginalView(VisualModel):
@@ -223,8 +228,9 @@ class AnalysisFinding(VisualModel):
     finding_id: NonEmptyStr
     title: NonEmptyStr
     risk_priority: RiskPriority | None = None
-    risk_mechanism: NonEmptyStr
-    limitations: list[NonEmptyStr]
+    verdict: FindingStatus
+    rationale: NonEmptyStr
+    validation_error: NonEmptyStr | None = None
     evidence: Annotated[list[CheckedEvidence], Field(min_length=1)]
     candidates: list[CodeCandidate]
     rules: RuleResolution
@@ -234,13 +240,11 @@ class AnalysisFinding(VisualModel):
         """Only draw observations backing a reported risk, including uncatalogued risks."""
         if self.status != FindingStatus.RISK:
             return set()
-        if not self.candidates:
-            return {e.evidence_id for e in self.evidence}
-        return {key for c in self.candidates if c.supports_risk for key in c.evidence_ids}
+        return {e.evidence_id for e in self.evidence if e.is_valid_basis}
 
 
 class AnalysisResult(VisualModel):
-    schema_version: Literal["3.0"] = "3.0"
+    schema_version: Literal["4.0"] = "4.0"
     mode: Literal["single_pass", "agent"] = "single_pass"
     tools: list[ToolResult] = Field(default_factory=list)
     review_error: NonEmptyStr | None = None

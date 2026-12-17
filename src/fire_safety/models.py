@@ -33,7 +33,6 @@ from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
 
 PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
-ISSUE_CATALOG_PLACEHOLDER = "{{ISSUE_CATALOG}}"
 
 
 class QwenError(RuntimeError):
@@ -57,29 +56,26 @@ class InvalidModelOutputError(QwenError):
     """Raised when a provider response cannot satisfy the visual schema."""
 
 
-def build_visual_prompt(
-    prompt_path: str | Path = PROMPT_PATH,
-    *,
-    rule_catalog: RuleCatalog | None = None,
-) -> str:
-    """Load the visual prompt and inject the unified controlled Issue Code catalog."""
-
+def build_visual_prompt(prompt_path: str | Path = PROMPT_PATH) -> str:
+    """Keep the investigation instructions independent of the catalog."""
     try:
-        template = Path(prompt_path).read_text(encoding="utf-8")
-        definitions = (rule_catalog or load_risk_pack_catalog()).issue_codes
-        catalog_lines = [f"- `{item.code}`：{item.definition}" for item in definitions]
-    except (OSError, RuleDataError) as exc:
+        return Path(prompt_path).read_text(encoding="utf-8")
+    except OSError as exc:
         raise QwenConfigurationError(
-            "视觉分析 Prompt 或 Issue Code 目录无法加载",
-            reason="invalid_prompt_resources",
+            "视觉调查提示词无法加载", reason="invalid_prompt_resources"
         ) from exc
 
-    if template.count(ISSUE_CATALOG_PLACEHOLDER) != 1:
+
+def catalog_reference(catalog: RuleCatalog | None = None) -> str:
+    try:
+        definitions = (catalog or load_risk_pack_catalog()).issue_codes
+    except RuleDataError as exc:
         raise QwenConfigurationError(
-            "视觉分析 Prompt 必须包含一个 Issue Code 目录占位符",
-            reason="invalid_prompt_template",
-        )
-    return template.replace(ISSUE_CATALOG_PLACEHOLDER, "\n".join(catalog_lines))
+            "问题代码目录无法加载", reason="invalid_prompt_resources"
+        ) from exc
+    return "附录，仅供结论形成后关联代码。\n" + "\n".join(
+        f"- `{item.code}`：{item.definition}" for item in definitions
+    )
 
 
 def _image_data_url(image: PreparedImage) -> str:
@@ -189,7 +185,7 @@ def _build_request(
         raise QwenConfigurationError("Qwen 服务配置不完整", reason="missing_qwen_configuration")
     contract = AgentTurn if run.mode == "agent" else Investigation
     schema = contract.model_json_schema()
-    prompt = build_visual_prompt(rule_catalog=catalog)
+    prompt = build_visual_prompt()
     if run.mode == "agent":
         prompt += "\n" + AGENT_PROMPT
         if context is not None:
@@ -205,7 +201,8 @@ def _build_request(
         }
     else:
         prompt += "\n必须严格遵循以下 JSON Schema：\n" + schema_text
-    run.prompt_sha256 = sha256(prompt.encode()).hexdigest()
+    reference = catalog_reference(catalog)
+    run.prompt_sha256 = sha256((prompt + "\n" + reference).encode()).hexdigest()
     picture: dict[str, Any] = {"type": "image_url", "image_url": {"url": _image_data_url(image)}}
     extra: dict[str, Any] = {}
     if settings.qwen_provider == "dashscope":
@@ -235,6 +232,7 @@ def _build_request(
         request["messages"][1]["content"].append({"type": "text", "text": run.focus})
     if context:
         request["messages"][1]["content"].extend(context)
+    request["messages"][1]["content"].append({"type": "text", "text": reference})
     if settings.qwen_temperature is not None:
         request["temperature"] = settings.qwen_temperature
     if extra:
@@ -359,8 +357,8 @@ AGENT_PROMPT = """
 采用一次按需复核。上文 original 和坐标规则适用于首轮。每轮必须提交完整观察。
 清楚时 action=submit_findings，requests=[]。需现场补拍时 action=request_more_evidence，
 填写 retake，requests=[]。只有局部放大可能改变判断时才选 action=review，并给出具体问题。
-首轮将依赖复核才能判断的观察标为 uncertain。仅可请求一至两张不同的 crop_image，
+首轮将依赖复核才能判断的疑点单独列为 pending。仅可请求一至两张不同的 crop_image，
 bbox_1000 指定原图局部，question 写明核查问题。
 如有复核材料，按视图编号引用证据。每个区域仅属于一个视图，坐标相对于该视图。
-保留仍成立的发现，记录新证据和反证，未能判明的疑点列入补拍建议。
+保留仍成立的发现，记录新证据和反证。仅在补拍能解决疑点时提出具体建议。
 """

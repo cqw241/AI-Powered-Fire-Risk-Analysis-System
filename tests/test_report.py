@@ -57,7 +57,7 @@ def test_single_model_request_shares_the_injected_snapshot(monkeypatch):
         analyze(prepared_image(), rule_catalog=catalog, settings=configured_settings())
     )
     [request] = completions.calls
-    assert item.definition in request["messages"][0]["content"]
+    assert item.definition in request["messages"][1]["content"][-1]["text"]
     assert result.snapshot_id.startswith(catalog.catalog_id + "@sha256:")
     [finding] = result.findings
     assert finding.rules.actions[0].text == item.default_action

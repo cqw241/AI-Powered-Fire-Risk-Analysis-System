@@ -386,7 +386,6 @@ _CSS = (
   color: var(--frs-rel-cond-fg);
 }
 .frs .missing-cond li { color: inherit; }
-.frs .limits li { font-size: 14px; color: var(--frs-text-3); }
 .frs .warns { font-size: 13px; }
 .frs .warns li { font-size: 13px; color: var(--frs-text-2); }
 
@@ -648,7 +647,7 @@ def _render_findings_html(result: AnalysisResult) -> str:
     findings = "".join(_render_finding_html(f) for f in risks + pending)
     if excluded:
         details = "".join(_render_finding_html(f) for f in excluded)
-        findings += f"<details><summary>查看已排除事项及反证</summary>{details}</details>"
+        findings += f"<details><summary>查看已排除事项及依据</summary>{details}</details>"
     penalty_notice = (
         '<div class="banner banner-info" role="note">'
         '<p class="banner-note">'
@@ -698,7 +697,7 @@ def _render_finding_html(finding: AnalysisFinding) -> str:
 
     if finding.evidence:
         parts.append('<div class="sec"><span class="sec-label">现场观察</span><ul>')
-        polarity = {"observed": "支持", "uncertain": "不确定", "contradicted": "反证"}
+        roles = {"basis": "直接依据", "unknown": "未知条件", "counterevidence": "相反线索"}
         for evidence in finding.evidence:
             tag = (
                 f'<span class="tag">标注 {_esc(finding.finding_id)}</span>'
@@ -706,16 +705,20 @@ def _render_finding_html(finding: AnalysisFinding) -> str:
                 else ""
             )
             prefix = _esc(evidence.evidence_id) + " · " + _esc(evidence.view_id) + " · "
-            prefix += polarity[evidence.certainty] + " · "
+            prefix += roles[evidence.role] + " · "
             notes = "".join(f"<p>{_esc(note)}</p>" for note in evidence.diagnostics)
             if evidence.location_status == "scene":
                 tag = "（场景级）"
             parts.append(f"<li>{prefix}{_esc(evidence.text)}{tag}{notes}</li>")
         parts.append("</ul></div>")
 
-    heading = "风险机理" if risk_ids else "核查假设"
-    parts.append(f'<div class="sec"><span class="sec-label">{heading}</span>')
-    parts.append(f'<p class="mech">{_esc(finding.risk_mechanism)}</p></div>')
+    if finding.validation_error:
+        verdict = "风险成立" if finding.verdict == FindingStatus.RISK else "已排除"
+        parts.append(
+            f'<p class="sec warns">模型原判为{verdict}，{_esc(finding.validation_error)}</p>'
+        )
+    parts.append('<div class="sec"><span class="sec-label">判断依据</span>')
+    parts.append(f'<p class="mech">{_esc(finding.rationale)}</p></div>')
 
     rules = finding.rules
     warnings = rules.warnings
@@ -723,8 +726,8 @@ def _render_finding_html(finding: AnalysisFinding) -> str:
         labels = {
             "eligible": "可匹配法规",
             "unknown": "目录外代码",
-            "pending": "待核实",
-            "excluded": "已排除",
+            "invalid": "引用无效",
+            "not_evaluated": "未评估",
         }
         parts.append('<div class="sec"><span class="sec-label">代码依据</span><ul>')
         for candidate in finding.candidates:
@@ -753,11 +756,6 @@ def _render_finding_html(finding: AnalysisFinding) -> str:
         parts.append('<div class="sec"><span class="sec-label">整改建议</span>')
         parts.extend(f"<p>{_esc(action.text)}</p>" for action in rules.actions)
         parts.append("</div>")
-
-    if finding.limitations:
-        parts.append('<div class="sec limits"><span class="sec-label">分析限制</span><ul>')
-        parts.extend(f"<li>{_esc(item)}</li>" for item in finding.limitations)
-        parts.append("</ul></div>")
 
     if warnings:
         parts.append('<div class="sec warns"><span class="sec-label">规则提示</span><ul>')

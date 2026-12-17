@@ -24,6 +24,15 @@
       "title": "CandidateRef",
       "type": "object"
     },
+    "FindingStatus": {
+      "enum": [
+        "risk",
+        "pending",
+        "excluded"
+      ],
+      "title": "FindingStatus",
+      "type": "string"
+    },
     "Observation": {
       "additionalProperties": false,
       "properties": {
@@ -42,13 +51,13 @@
           "title": "Text",
           "type": "string"
         },
-        "certainty": {
+        "role": {
           "enum": [
-            "observed",
-            "uncertain",
-            "contradicted"
+            "basis",
+            "counterevidence",
+            "unknown"
           ],
-          "title": "Certainty",
+          "title": "Role",
           "type": "string"
         },
         "scope": {
@@ -72,7 +81,7 @@
         "evidence_id",
         "view_id",
         "text",
-        "certainty",
+        "role",
         "scope",
         "region_ids"
       ],
@@ -92,14 +101,6 @@
           "title": "Title",
           "type": "string"
         },
-        "risk_mechanism": {
-          "minLength": 1,
-          "title": "Risk Mechanism",
-          "type": "string"
-        },
-        "risk_priority": {
-          "$ref": "#/$defs/RiskPriority"
-        },
         "evidence": {
           "items": {
             "$ref": "#/$defs/Observation"
@@ -108,30 +109,40 @@
           "title": "Evidence",
           "type": "array"
         },
+        "verdict": {
+          "$ref": "#/$defs/FindingStatus"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "risk_priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskPriority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "candidates": {
           "items": {
             "$ref": "#/$defs/CandidateRef"
           },
           "title": "Candidates",
           "type": "array"
-        },
-        "limitations": {
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": "Limitations",
-          "type": "array"
         }
       },
       "required": [
         "finding_id",
         "title",
-        "risk_mechanism",
-        "risk_priority",
         "evidence",
-        "candidates",
-        "limitations"
+        "verdict",
+        "rationale",
+        "risk_priority",
+        "candidates"
       ],
       "title": "ObservedFinding",
       "type": "object"
@@ -144,11 +155,6 @@
           "title": "Region Id",
           "type": "string"
         },
-        "label": {
-          "minLength": 1,
-          "title": "Label",
-          "type": "string"
-        },
         "bbox_1000": {
           "items": {
             "type": "integer"
@@ -159,7 +165,6 @@
       },
       "required": [
         "region_id",
-        "label",
         "bbox_1000"
       ],
       "title": "ObservedRegion",

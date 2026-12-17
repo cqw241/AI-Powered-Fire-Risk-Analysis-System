@@ -11,6 +11,9 @@ from fire_safety.schemas import Investigation
     "field,value",
     [
         ("risk_priority", "extreme"),
+        ("risk_priority", None),
+        ("verdict", "pending"),
+        ("rationale", "  "),
         ("title", "  "),
         ("finding_id", False),
         ("evidence", []),

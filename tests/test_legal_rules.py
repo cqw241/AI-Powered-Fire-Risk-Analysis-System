@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from fire_safety.models import build_visual_prompt
+from fire_safety.models import catalog_reference
 from fire_safety.risk_packs import RISK_PACKS_DIR, load_risk_pack_catalog
 from fire_safety.rules import resolve_rules
 
@@ -129,8 +129,8 @@ def test_existing_disabled_facility_issue_reaches_2_0_9_conditionally() -> None:
     assert association.paths[0].missing_conditions
 
 
-def test_visual_prompt_includes_issue_codes() -> None:
-    prompt = build_visual_prompt()
+def test_catalog_reference_includes_issue_codes() -> None:
+    prompt = catalog_reference()
 
     assert "`SPRINKLER_OBSTRUCTED`" in prompt
     assert "`FIRE_FACILITY_MARKING_OBSCURED_OR_DEFECTIVE`" in prompt

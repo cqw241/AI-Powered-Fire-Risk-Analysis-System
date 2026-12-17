@@ -87,7 +87,6 @@ async def evaluate(modes, dev, focus):
                 result.retake
                 or result.failure
                 or any(f.status == "pending" for f in fs)
-                or any(c.status == "pending" for f in fs for c in f.candidates)
             )
             print(
                 json.dumps(
