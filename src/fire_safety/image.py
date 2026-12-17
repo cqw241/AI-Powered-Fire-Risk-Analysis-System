@@ -25,7 +25,7 @@ class ImageProcessingError(ValueError):
 
 @dataclass(frozen=True)
 class PreparedImage:
-    """The EXIF-corrected image used by both Qwen and bbox rendering.
+    """The EXIF-corrected image shared by model input, cropping and annotation.
 
     ``image`` and ``image_bytes`` represent the same corrected coordinate
     system. The bytes are encoded after EXIF is applied and contain no
