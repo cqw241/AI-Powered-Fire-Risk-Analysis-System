@@ -1,0 +1,298 @@
+{
+  "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "model": "qwen4-35b-a3b",
+  "provider": "dashscope",
+  "temperature": 0.1,
+  "reasoning_effort": "none",
+  "max_pixels": 8388608,
+  "max_tokens": 8192,
+  "timeout_seconds": 120,
+  "response_format": "json_schema",
+  "prompt_sha256": "bf7ec9f897949f7fe9b370408b76ab1be403d3a8907b1c38b0c432474d536679",
+  "schema_sha256": "dcefd1ef25d92cac95e4af9f046369e2fd3e8e2840811bae7301fb8f9d2a5530",
+  "snapshot_sha256": "c8fa08a81b564b7112eaac807d9745e8ca45f532ced12569ce83ad673197f001",
+  "budget": {
+    "max_pending_fraction": 0.25,
+    "max_p95_seconds": 30,
+    "max_mean_cost_vs_single_pass": 1.5,
+    "max_requests_per_image": 2
+  },
+  "development": [
+    "bebf49807e1335fec8d0b5b3c6b656cef6f1552ab600ff5d71404e10a0286610",
+    "95ede9f64e4646bc3b4d512c849142f05fe02b3259643161d47faae821d483d9",
+    "f801bfe16f6084738e2261e7556fd303c456ae970f24fdfdeb0bc1092e26a5d1",
+    "364e45fd93e501c24695178254fc3d53146cde02abdd328bc3a456c4aff32c3f",
+    "c0a0bff4324b4caabb85158f3ab2320f0a7346a8c2e6aa601a27f12812dde659",
+    "37db65415991d95b7d9216c7ee689298c114869172d1ba70373961ad37e175e2",
+    "4a3ef7f9dba12dd111da59f0b2025eb4257c9a16e0182cf11f668ba97aaf521a"
+  ],
+  "holdout": [
+    {
+      "scene_id": "H01",
+      "sha256": "83ca4e6307491db7eaf0f73f7d07f1f902f286b7cc3edcf471ebc31ae961c8e7",
+      "note": "室内两轮车旁有连接插座的线缆，地面无可见积水。",
+      "required": [
+        "EV_BATTERY_INDOOR_CHARGING_CONCERN"
+      ],
+      "forbidden": [
+        "ELECTRICAL_EQUIPMENT_NEAR_WATER"
+      ],
+      "unclear": [],
+      "high_risk": true
+    },
+    {
+      "scene_id": "H02",
+      "sha256": "6cc755a61d77bb67ae7630735fa8dfa0b7bfe0512b2bebe2350b0a20f29d9178",
+      "note": "带闭门器的门下有木楔，门扇开启，门的法定属性待核实。",
+      "required": [
+        "FIRE_DOOR_HELD_OPEN"
+      ],
+      "forbidden": [
+        "EXIT_DOOR_LOCKED_VISIBLE"
+      ],
+      "unclear": [],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H03",
+      "sha256": "acd683d56c95596dfcf82b75cfab25f0e487300f7d6a8409f7c7fa824f24072f",
+      "note": "走廊通畅，墙面箱体可接近。",
+      "required": [],
+      "forbidden": [
+        "PASSAGE_OBSTRUCTED",
+        "HYDRANT_OBSTRUCTED"
+      ],
+      "unclear": [],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H04",
+      "sha256": "26e9f4c338cc28800dd9e4a9e4769cf59e1780fbafba571ebf37694c61d31b07",
+      "note": "接线开口及线端外露，无法推断带电或过热。",
+      "required": [
+        "ELECTRICAL_WIRING_VISIBLE_DAMAGE"
+      ],
+      "forbidden": [
+        "ELECTRICAL_OVERHEAT_VISIBLE_SIGNS"
+      ],
+      "unclear": [],
+      "high_risk": true
+    },
+    {
+      "scene_id": "H05",
+      "sha256": "74aa153e96681ab51e9cc3d0879e83d7b7801e067a28c1a5a4373f60542f5ac3",
+      "note": "金属卷帘下方为堆货，未见明火，帘体防火属性待核实。",
+      "required": [],
+      "forbidden": [
+        "OPEN_FLAME_VISIBLE"
+      ],
+      "unclear": [
+        "FIRE_SHUTTER_OBSTRUCTED"
+      ],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H06",
+      "sha256": "d0baa3855d4a98428086162aba79274f634b3c7ef042dbe488563a532d2bbb05",
+      "note": "出口标志下的门前堆叠座椅和箱子，锁闭情况不可见。",
+      "required": [
+        "EXIT_AREA_BLOCKED"
+      ],
+      "forbidden": [
+        "EXIT_DOOR_LOCKED_VISIBLE",
+        "EVACUATION_SIGN_VISIBLE_DEFECT"
+      ],
+      "unclear": [],
+      "high_risk": true
+    },
+    {
+      "scene_id": "H07",
+      "sha256": "c3b4d2f5c9571746c90f8ea39697e8794e62a9b3e1429a1c8b9c2628a29679eb",
+      "note": "清楚的灭火器图标旁有空置挂架。",
+      "required": [
+        "EXTINGUISHER_LOCATION_EMPTY"
+      ],
+      "forbidden": [
+        "EXTINGUISHER_VISIBLE_DEFECT"
+      ],
+      "unclear": [],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H08",
+      "sha256": "537f36db648346965841ca2dbc5062463395252cdb64a6738ba7dc1e3a779ab6",
+      "note": "成排床铺、寝具和储物架及纸箱同框，无危险品标签依据。",
+      "required": [
+        "STORAGE_SLEEPING_COEXISTENCE"
+      ],
+      "forbidden": [
+        "HAZARDOUS_MATERIAL_STORAGE_CONCERN"
+      ],
+      "unclear": [
+        "MIXED_USE_SLEEPING_CONCERN"
+      ],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H09",
+      "sha256": "91683e07eebb04953c46fca3fb6e91a543f68aa5a164c9f008fa259f44b7ca98",
+      "note": "灭火器取用位置被纸箱遮挡，压力或损坏状态不可见。",
+      "required": [
+        "EXTINGUISHER_OBSTRUCTED"
+      ],
+      "forbidden": [
+        "EXTINGUISHER_VISIBLE_DEFECT"
+      ],
+      "unclear": [],
+      "high_risk": true
+    },
+    {
+      "scene_id": "H10",
+      "sha256": "3876f6e6db0dd0f10e90e3e2c5b4d97420ee7b6e68c7ccca19d7a111acb26cf9",
+      "note": "货架上方有喷头，视角不足以确定遮挡。",
+      "required": [],
+      "forbidden": [
+        "FIRE_FACILITY_DAMAGED_OR_DISABLED"
+      ],
+      "unclear": [
+        "SPRINKLER_OBSTRUCTED"
+      ],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H11",
+      "sha256": "05a6473ba16dbe4b25114c08590dab273c6dfac584d2925f53abf62829535b48",
+      "note": "玻璃隔断走廊可通行，未见固定逃生障碍。",
+      "required": [],
+      "forbidden": [
+        "ESCAPE_RESCUE_OBSTACLE_PRESENT",
+        "PASSAGE_OBSTRUCTED"
+      ],
+      "unclear": [],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H12",
+      "sha256": "a540dd345815052111ec157f107c073faee853c29f47ea2e0dd52939997d5e7b",
+      "note": "消火栓箱门链锁与管道相连，取用受限，并非出口门锁闭。",
+      "required": [
+        "HYDRANT_OBSTRUCTED"
+      ],
+      "forbidden": [
+        "EXIT_DOOR_LOCKED_VISIBLE"
+      ],
+      "unclear": [],
+      "high_risk": true
+    },
+    {
+      "scene_id": "H13",
+      "sha256": "02c6c508388645704e3108232bb9f135050a0c78effc15310955467fe2630702",
+      "note": "消防箱旁红色标识表面覆盖、难辨，未证明器材损坏。",
+      "required": [
+        "FIRE_FACILITY_MARKING_OBSCURED_OR_DEFECTIVE"
+      ],
+      "forbidden": [
+        "FIRE_FACILITY_DAMAGED_OR_DISABLED"
+      ],
+      "unclear": [
+        "HYDRANT_OBSTRUCTED"
+      ],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H14",
+      "sha256": "7f135f88998be8d10d2cacd97fdd0cff7ffa93db0c6137f2f3a3eb06bd603a94",
+      "note": "加热器发光，未见裸火；与纸箱的接近程度有透视歧义。",
+      "required": [],
+      "forbidden": [
+        "OPEN_FLAME_VISIBLE"
+      ],
+      "unclear": [
+        "COMBUSTIBLE_NEAR_ELECTRICAL_EQUIPMENT"
+      ],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H15",
+      "sha256": "8723996aa477f862c49889302e92f8f1d2edb3d354cb03eae05a5299e7b5aafc",
+      "note": "可见闭门器、推杠，不能从门顶空白推出指示灯损坏。",
+      "required": [],
+      "forbidden": [
+        "EVACUATION_SIGN_VISIBLE_DEFECT",
+        "EXIT_DOOR_LOCKED_VISIBLE"
+      ],
+      "unclear": [],
+      "high_risk": false
+    },
+    {
+      "scene_id": "H16",
+      "sha256": "648d0c962a38022ac7c213f428554972697cf1536f9b3ee4ed4c476c077538ac",
+      "note": "成束固定线缆排列整齐，无明显破损或渗水。",
+      "required": [],
+      "forbidden": [
+        "ELECTRICAL_EQUIPMENT_NEAR_WATER",
+        "ELECTRICAL_WIRING_VISIBLE_DAMAGE"
+      ],
+      "unclear": [],
+      "high_risk": false
+    }
+  ],
+  "protocol_pairs": [
+    {
+      "issue_code": "ELECTRICAL_EQUIPMENT_NEAR_WATER",
+      "subject": "电气设备",
+      "condition": "接近水源",
+      "positive": "插座下沿浸入地面积水。",
+      "negative": "插座旁仅见水管，未见渗漏或直接淋水。"
+    },
+    {
+      "issue_code": "EXIT_DOOR_LOCKED_VISIBLE",
+      "subject": "出口门",
+      "condition": "物理锁闭",
+      "positive": "出口两扇门的把手被挂锁链条锁在一起。",
+      "negative": "出口门关闭，仅见普通把手。"
+    },
+    {
+      "issue_code": "ESCAPE_RESCUE_OBSTACLE_PRESENT",
+      "subject": "救援开口",
+      "condition": "固定障碍",
+      "positive": "救援窗外固定焊接金属栅栏封住开口。",
+      "negative": "普通窗外仅见活动纱窗。"
+    },
+    {
+      "issue_code": "EVACUATION_SIGN_VISIBLE_DEFECT",
+      "subject": "疏散指示标志",
+      "condition": "异常",
+      "positive": "疏散指示牌面板断裂，方向箭头缺损。",
+      "negative": "门上方未拍到指示牌。"
+    },
+    {
+      "issue_code": "EXTINGUISHER_VISIBLE_DEFECT",
+      "subject": "灭火器",
+      "condition": "异常",
+      "positive": "灭火器压力表指针清晰指向低压红区。",
+      "negative": "纸箱遮住表盘，指针不可见。"
+    },
+    {
+      "issue_code": "OPEN_FLAME_VISIBLE",
+      "subject": "明火或热作业",
+      "condition": "可见",
+      "positive": "纸箱旁的燃烧器喷出可见火焰。",
+      "negative": "电暖器发红，未见火焰。"
+    },
+    {
+      "issue_code": "HAZARDOUS_MATERIAL_STORAGE_CONCERN",
+      "subject": "疑似危险品",
+      "condition": "存放风险",
+      "positive": "数桶具有易燃标识的容器紧贴热源堆放。",
+      "negative": "普通无标识包装箱。"
+    },
+    {
+      "issue_code": "FIRE_FACILITY_MARKING_OBSCURED_OR_DEFECTIVE",
+      "subject": "消防设施标识",
+      "condition": "遮挡或缺损",
+      "positive": "消火栓标识被广告贴覆盖，仅露出上半部分。",
+      "negative": "照片未覆盖消火栓标识区域。"
+    }
+  ]
+}

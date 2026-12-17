@@ -62,7 +62,12 @@ def _label(clause: Clause | ClauseCitation) -> str:
     return f"《{clause.source_name}》{clause.clause_number}（{clause.clause_id}）"
 
 
-def resolve_rules(issue_codes: Sequence[str], catalog: RuleCatalog) -> RuleResolution:
+def resolve_rules(
+    issue_codes: Sequence[str],
+    catalog: RuleCatalog,
+    *,
+    evidence_by_code: dict[str, list[str]] | None = None,
+) -> RuleResolution:
     """Group citations for reading, preserving each binding and its own penalties."""
     codes = sorted(set(issue_codes))
     definitions = {d.code: d for d in catalog.issue_codes if d.code in codes}
@@ -107,6 +112,7 @@ def resolve_rules(issue_codes: Sequence[str], catalog: RuleCatalog) -> RuleResol
             DecisionPath(
                 binding_id=binding.binding_id,
                 issue_code=code,
+                evidence_ids=(evidence_by_code or {}).get(code, []),
                 display_name=definitions[code].display_name,
                 relation=binding.relation,
                 missing_conditions=binding.missing_conditions,

@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from fire_safety import PROJECT_ROOT
+from fire_safety.vocabulary import CONDITIONS, SUBJECTS
 
 VISUAL_SCHEMA_PATH = PROJECT_ROOT / "schemas" / "visual_investigation.schema.json"
 ANALYSIS_SCHEMA_PATH = PROJECT_ROOT / "schemas" / "analysis_result.schema.json"
@@ -26,9 +27,7 @@ NonEmptyStr: TypeAlias = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, strict=True),
 ]
 NormalizedCoordinate: TypeAlias = Annotated[StrictInt, Field(ge=0, le=1000)]
-NormalizedBBox: TypeAlias = Annotated[
-    list[NormalizedCoordinate], Field(min_length=4, max_length=4)
-]
+NormalizedBBox: TypeAlias = Annotated[list[NormalizedCoordinate], Field(min_length=4, max_length=4)]
 
 
 class RiskPriority(StrEnum):
@@ -93,6 +92,64 @@ class VisualInvestigation(VisualModel):
     scene_summary: NonEmptyStr
     regions: list[VisualRegion]
     findings: list[Finding]
+
+
+class Observation(VisualModel):
+    evidence_id: NonEmptyStr
+    view_id: NonEmptyStr
+    text: NonEmptyStr
+    subject: NonEmptyStr = Field(json_schema_extra={"enum": SUBJECTS})
+    condition: NonEmptyStr = Field(json_schema_extra={"enum": CONDITIONS})
+
+    @field_validator("subject", "condition")
+    @classmethod
+    def normalize_unlisted(cls, value: str, info) -> str:
+        # Some compatible endpoints only enforce JSON syntax. Preserve the observation
+        # and raw response but never promote an unrecognised label to a rule match.
+        choices = SUBJECTS if info.field_name == "subject" else CONDITIONS
+        return value if value in choices else "其他"
+
+    certainty: Literal["observed", "uncertain", "contradicted"]
+    scope: Literal["region", "scene"]
+    region_ids: list[NonEmptyStr]
+
+
+class CandidateRef(VisualModel):
+    issue_code: NonEmptyStr
+    evidence_ids: list[NonEmptyStr]
+
+
+class ObservedFinding(VisualModel):
+    finding_id: NonEmptyStr
+    title: NonEmptyStr
+    description: NonEmptyStr
+    risk_mechanism: NonEmptyStr
+    risk_priority: RiskPriority
+    evidence: Annotated[list[Observation], Field(min_length=1)]
+    candidates: list[CandidateRef]
+    limitations: list[NonEmptyStr]
+
+
+class ObservedRegion(VisualModel):
+    region_id: NonEmptyStr
+    label: NonEmptyStr
+    # Geometry is checked separately so a bad box cannot erase a textual finding.
+    bbox_1000: list[StrictInt]
+
+    @field_validator("bbox_1000", mode="before")
+    @classmethod
+    def discard_non_integer_geometry(cls, value: object) -> list[int]:
+        if isinstance(value, list) and all(type(coord) is int for coord in value):
+            return value
+        return []
+
+
+class Investigation(VisualModel):
+    scene_summary: NonEmptyStr
+    coverage: Literal["sufficient", "partial", "unreadable"]
+    retake: list[NonEmptyStr]
+    regions: list[ObservedRegion]
+    findings: list[ObservedFinding]
 
 
 class LegalRelation(StrEnum):
@@ -178,6 +235,7 @@ class DecisionPath(VisualModel):
     relation: LegalRelation
     missing_conditions: list[NonEmptyStr]
     penalties: list[PenaltyPath]
+    evidence_ids: list[NonEmptyStr] = Field(default_factory=list)
 
 
 class ClauseGroup(ClauseCitation):
@@ -198,15 +256,52 @@ class RuleResolution(VisualModel):
     warnings: list[NonEmptyStr]
 
 
+class CheckedEvidence(Observation, AnalysisEvidence):
+    location_status: Literal["located", "scene", "broken"]
+    diagnostics: list[NonEmptyStr]
+
+
+class CodeCandidate(CandidateRef):
+    support: Literal["supported", "unresolved", "rejected"]
+    reasons: list[NonEmptyStr]
+
+
+class OriginalView(VisualModel):
+    view_id: Literal["original"] = "original"
+    source_image_id: NonEmptyStr
+    crop_px: tuple[int, int, int, int]
+    transform: Literal["identity"] = "identity"
+
+
+class Failure(VisualModel):
+    stage: Literal["image", "configuration", "rules", "request", "response", "internal"]
+    reason: NonEmptyStr
+    retryable: bool
+
+
+class InvestigationStatus(StrEnum):
+    FAILED = "failed"
+    NEEDS_EVIDENCE = "needs_evidence"
+
+
 class AnalysisFindingV2(FindingDetails):
-    code_source: Literal["unverified_model_suggestion"]
+    evidence: Annotated[list[CheckedEvidence | AnalysisEvidence], Field(min_length=1)]
+    candidates: list[CodeCandidate] = Field(default_factory=list)
+    code_source: Literal["unverified_model_suggestion", "evidence_checked"]
     rules: RuleResolution
 
 
 class AnalysisResultV2(VisualModel):
-    schema_version: Literal["2.0"]
+    schema_version: Literal["2.0", "2.1"]
     snapshot_id: NonEmptyStr | None = None
-    status: AnalysisStatus
+    run_id: NonEmptyStr | None = None
+    view: OriginalView | None = None
+    scene_summary: NonEmptyStr | None = None
+    coverage: Literal["sufficient", "partial", "unreadable"] | None = None
+    retake: list[NonEmptyStr] = Field(default_factory=list)
+    failure: Failure | None = None
+    finish_reason: NonEmptyStr | None = None
+    status: AnalysisStatus | InvestigationStatus
     message: NonEmptyStr | None = None
     findings: list[AnalysisFindingV2]
 
@@ -259,6 +354,16 @@ def _load_schema(path: str | Path, label: str) -> dict[str, object]:
 
 
 __all__ = [
+    "CandidateRef",
+    "CheckedEvidence",
+    "CodeCandidate",
+    "Failure",
+    "Investigation",
+    "InvestigationStatus",
+    "Observation",
+    "ObservedFinding",
+    "ObservedRegion",
+    "OriginalView",
     "ClauseCitation",
     "ClauseGroup",
     "DecisionPath",

@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from fire_safety.events import Run
 from fire_safety.settings import Settings
 from fire_safety.timing import TimingReport
 
@@ -25,7 +26,7 @@ _STAGE_FIELDS = {
 
 
 def build_call_record(
-    *, status: str, timing: TimingReport, settings: Settings
+    *, status: str, timing: TimingReport, settings: Settings, run: Run | None = None
 ) -> dict[str, Any]:
     """Build one stable, flat record suitable for JSONL and tabular analysis."""
 
@@ -53,15 +54,27 @@ def build_call_record(
             record[f"{item.name}_seconds"] = _parse_seconds(item.value)
         elif item.name in {"prompt_tokens", "completion_tokens", "reasoning_tokens"}:
             record[item.name] = item.value
+    if run:
+        record.update(run.audit())
+        record.update(
+            schema_version="2.0",
+            provider=settings.qwen_provider,
+            response_format=settings.qwen_response_format,
+            temperature=settings.qwen_temperature,
+            reasoning_effort=settings.qwen_reasoning_effort,
+            max_tokens=settings.qwen_max_tokens,
+            max_pixels=settings.qwen_max_pixels,
+            timeout_seconds=settings.qwen_timeout_seconds,
+        )
     return record
 
 
 def append_call_record(
-    *, status: str, timing: TimingReport, settings: Settings
+    *, status: str, timing: TimingReport, settings: Settings, run: Run | None = None
 ) -> dict[str, Any]:
     """Append one complete call record and return the serialized payload."""
 
-    record = build_call_record(status=status, timing=timing, settings=settings)
+    record = build_call_record(status=status, timing=timing, settings=settings, run=run)
     line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
     path = Path(settings.call_log_path)
     with _WRITE_LOCK:

@@ -25,6 +25,8 @@ uv run python app.py
 `.env.example` 列出了全部常用配置。其中：
 
 - `QWEN_PROVIDER` 可选 `dashscope`、`llamacpp`、`vllm`，决定服务商专用的图片参数与日志标签。
+- `QWEN_RESPONSE_FORMAT` 默认 `json_schema`。仅当端点明确支持 JSON 对象模式时可手动选择 `json_object`，由提示词传入契约并在本地校验。拒绝协议后不会重试或切换模式。
+- `QWEN_TIMEOUT_SECONDS` 和 `QWEN_MAX_TOKENS` 默认分别为 120 秒和 8192 个输出 token。
 - `QWEN_MODEL` 默认 `Qwen3.8-27B`；`QWEN_MAX_PIXELS` 适用于支持该参数的服务商。
 - `QWEN_REASONING_EFFORT` 可选 `none`、`low`、`medium`、`xhigh`；留空时使用服务端默认行为。
 - `QWEN_TEMPERATURE` 可设为 `0.1`，允许范围为 0–2；留空时使用服务端默认值。
@@ -33,9 +35,10 @@ uv run python app.py
 
 ```text
 图片解码与 EXIF 修正 → Qwen 结构化视觉分析 → Schema 与 bbox 校验
-→ Issue Code 过滤 → 本地规则包关联法规及处罚规定 → AnalysisResultV2 → 页面展示
+→ 逐代码核对观察、对象、状态和区域引用 → 本地规则包关联法规及处罚规定 → AnalysisResultV2 → 页面展示
 ```
 
+- 每张图最多请求一次。只有响应正常结束、范围充分且没有发现或补拍项时才返回 `no_findings`。无法充分判读时返回 `needs_evidence` 和补拍建议。
 - Finding 可超出预设 Issue Code；无有效 Code 或无法规绑定时仍展示风险，不生成法规引用。
 - 法规分为 `direct` 与 `conditional`。后者会同时展示法规和仍需现场确认的 `missing_conditions`。
 - 相关处罚规定只在已命中实体条款时附带展示，不构成违法认定或处罚决定。
@@ -44,7 +47,7 @@ uv run python app.py
 
 ### 完整报告与兼容摘要
 
-页面和 `fire_safety.pipeline.analyze_v2()` 使用[完整报告 v2](examples/analysis_result.v2.example.json)。每个风险保留所有有效条款，默认展示前三条，其余可展开。同一条款按问题代码和绑定分别列出关联类型、待核实条件与处罚。当前代码来自模型建议，尚未完成逐项证据复核。
+页面和 `fire_safety.pipeline.analyze_v2()` 使用[完整报告 v2](examples/analysis_result.v2.1.example.json)。每个风险保留所有有效条款，默认展示前三条，其余可展开。同一条款按问题代码和绑定分别列出关联类型、待核实条件与处罚。仅有证据支持的代码参与法规解析。报告保留待核实及排除原因。
 
 ```python
 from fire_safety.pipeline import analyze_v2, to_v1
@@ -62,6 +65,8 @@ async def analyze_for_both_clients(image):
 
 ## 诊断
 
-每次分析的结果区提供“本次耗时”和“模型输出原文”折叠面板；终端输出 `[耗时]` 摘要。结构化调用记录追加到默认的 `model_calls.jsonl`，可用 `CALL_LOG_PATH` 修改路径。该文件已被 Git 忽略。
+每次分析的结果区提供“本次耗时”和“模型输出原文”折叠面板；终端输出 `[耗时]` 摘要。结构化调用记录追加到默认的 `model_calls.jsonl`，可用 `CALL_LOG_PATH` 修改路径。该文件已被 Git 忽略。日志包含运行事件、模型参数、用量、规则版本及输入和响应摘要，不保存图片或原文。
+
+端点配置后，`uv run --frozen python scripts/probe_single_pass.py` 用程序生成的几何图做一次在线请求，按端点计费。[单轮验收记录](docs/pr2-验收.md)列出实测范围与 PR3 对照条件。
 
 参与开发时的检查与验收约定见 [开发规范](docs/开发规范.md)。

@@ -31,30 +31,12 @@ def test_launch_app_adds_localhost_to_proxy_bypass(monkeypatch) -> None:
     assert "localhost" in os.environ.get("no_proxy", "")
 
 
-def test_loading_state_renders_six_visual_stages() -> None:
-    loading = render_loading_html()
-
-    assert loading.count('class="frs-loading-stage"') == 6
-    assert "图像预处理" in loading
-    assert "现场视觉理解" in loading
-    assert "风险识别" in loading
-    assert "场景风险评估" in loading
-    assert "规则与法规关联" in loading
-    assert "结果校验" in loading
-    assert "frs-loading-breathe 2s" in loading
-    assert "frs-loading-check" in loading
-    assert "frs-loading-status-fade" in loading
-    assert "frs-loading-status-fade 12s" in loading
-    assert ".frs-loading-stage:nth-child(6) { animation-delay: 10s; }" in loading
-    assert ".frs-loading-heading {" in loading
-    assert "color: var(--loading-ink) !important;" in loading
-    assert ".frs-loading-status > span {" in loading
-    assert "color: var(--loading-muted) !important;" in loading
-    assert "--loading-panel: #ffffff;" in loading
-    assert "--loading-ink: #0f172a;" in loading
-    assert "@media (prefers-color-scheme: dark)" in loading
-    assert "--loading-panel: #202224;" in loading
-    assert "0%, 8% { transform: scale(1); opacity: .95;" in loading
+def test_loading_state_follows_real_events() -> None:
+    from fire_safety.events import RunEvent
+    loading = render_loading_html(RunEvent("test", 1, None, "request_started", 15000))
+    assert "等待响应" in loading
+    assert "正在匹配法规" not in loading
+    assert "animation-delay" not in loading
 
 
 def test_top_banner_renders_the_branding_asset() -> None:
@@ -117,4 +99,4 @@ def test_analysis_controls_source_image_scan_animation() -> None:
 
     assert source_image.label == "上传消防场景图片"
     assert len(scan_start) == 1
-    assert len(scan_stops) == 3
+    assert len(scan_stops) == 2
