@@ -8,10 +8,12 @@ reorders findings, or re-runs rule logic. Design decisions are recorded in
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import html
 import logging
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,8 @@ import gradio as gr
 from PIL import Image
 
 from fire_safety.call_log import append_call_record
-from fire_safety.image import ImageProcessingError, PreparedImage, draw_bboxes, prepare_image
+from fire_safety.events import Run, RunEvent
+from fire_safety.image import PreparedImage, draw_bboxes
 from fire_safety.model_output import captured_model_output, capturing
 from fire_safety.pipeline import analyze_v2
 from fire_safety.schemas import (
@@ -28,8 +31,10 @@ from fire_safety.schemas import (
     AnalysisResult,
     AnalysisResultV2,
     AnalysisStatus,
+    CheckedEvidence,
     ClauseGroup,
     DecisionPath,
+    InvestigationStatus,
     LegalAssociation,
     LegalRelation,
     PenaltyAssociation,
@@ -66,10 +71,12 @@ _PRIORITY_META: dict[str, tuple[str, str]] = {
 }
 
 # status title + recovery hint for terminal analysis failures.
-_STATUS_META: dict[AnalysisStatus, tuple[str, str]] = {
+_STATUS_META: dict[AnalysisStatus | InvestigationStatus, tuple[str, str]] = {
+    InvestigationStatus.NEEDS_EVIDENCE: ("需要补拍", "请按下方建议补充现场图片。"),
+    InvestigationStatus.FAILED: ("分析失败", "请根据失败原因检查配置或服务。"),
     AnalysisStatus.IMAGE_UNUSABLE: ("图片无法使用", "请重新上传 JPEG / PNG / WEBP 图片。"),
     AnalysisStatus.MODEL_FAILED: ("模型分析失败", "请稍后重试；若持续失败，请检查模型配置。"),
-    AnalysisStatus.INVALID_MODEL_OUTPUT: ("模型输出无效", "建议更换更清晰的图片后重试。"),
+    AnalysisStatus.INVALID_MODEL_OUTPUT: ("模型输出无效", "请检查模型结束原因与输出协议。"),
 }
 
 
@@ -91,15 +98,17 @@ def _render_top_banner_html(path: str | Path = _TOP_BANNER_PATH) -> str:
 
 _TOP_BANNER_HTML = _render_top_banner_html()
 
-_START_SCAN_JS = """() => {
+_START_SCAN_JS = """(...args) => {
   const sourceImage = document.getElementById("source_image");
   if (sourceImage?.querySelector("img")) {
     sourceImage.classList.add("frs-scanning");
   }
+  return args;
 }"""
 
-_STOP_SCAN_JS = """() => {
+_STOP_SCAN_JS = """(...args) => {
   document.getElementById("source_image")?.classList.remove("frs-scanning");
+  return args;
 }"""
 
 _CSS = (
@@ -504,14 +513,17 @@ _EMPTY_HINT_HTML = (
     "</div></div>"
 )
 
-_LOADING_STAGES: tuple[tuple[str, str], ...] = (
-    ("图像预处理", "正在检查图像质量与可分析区域"),
-    ("现场视觉理解", "正在识别场景中的关键对象与空间关系"),
-    ("风险识别", "正在定位潜在消防风险与可见证据"),
-    ("场景风险评估", "结合视觉上下文评估风险优先级"),
-    ("规则与法规关联", "匹配消防安全规则及相关法规条件"),
-    ("结果校验", "核验风险判断、适用条件与输出完整性"),
-)
+_EVENT_LABELS = {
+    "preparing": "正在检查图片和配置",
+    "snapshot_ready": "规则快照已就绪",
+    "request_started": "已发起模型请求，等待响应",
+    "first_frame": "已收到模型首帧",
+    "first_content": "正在接收模型生成的调查结果",
+    "request_finished": "模型请求结束，检查响应",
+    "checking_evidence": "正在核对证据和区域",
+    "evidence_added": "已记录观察与候选代码",
+    "resolving_rules": "正在匹配法规和整改建议",
+}
 
 
 def _esc(value: object) -> str:
@@ -526,211 +538,29 @@ def render_empty_html() -> str:
     return _EMPTY_HINT_HTML
 
 
-def render_loading_html() -> str:
-    """Return a self-contained visual-only six-stage loading animation."""
-
-    stages = "".join(
-        (
-            f'<li class="frs-loading-stage" style="--frs-stage-index: {index};">'
-            '<span class="frs-loading-marker" aria-hidden="true">'
-            '<span class="frs-loading-dot">○</span>'
-            '<span class="frs-loading-check">✓</span>'
-            "</span>"
-            '<span class="frs-loading-copy">'
-            f"<strong>{_esc(title)}</strong>"
-            f"<span>{_esc(description)}</span>"
-            "</span>"
-            "</li>"
-        )
-        for index, (title, description) in enumerate(_LOADING_STAGES)
+def render_loading_html(event: RunEvent | None = None) -> str:
+    label = _EVENT_LABELS[event.type if event else "preparing"]
+    return (
+        '<div class="frs"><div class="banner banner-info" role="status" aria-live="polite">'
+        f'<p class="banner-title">{label}</p></div></div>'
     )
-    return f"""
-<div class="frs-loading" role="status" aria-live="polite">
-  <div class="frs-loading-heading">处理中的视觉分析</div>
-  <div class="frs-loading-panel">
-    <ol class="frs-loading-list">{stages}</ol>
-    <div class="frs-loading-status" aria-hidden="true">
-      <span style="--frs-status-index: 0;">图像预处理 · 处理中</span>
-      <span style="--frs-status-index: 1;">现场视觉理解 · 处理中</span>
-      <span style="--frs-status-index: 2;">风险识别 · 处理中</span>
-      <span style="--frs-status-index: 3;">场景风险评估 · 处理中</span>
-      <span style="--frs-status-index: 4;">规则与法规关联 · 处理中</span>
-      <span style="--frs-status-index: 5;">结果校验 · 处理中</span>
-      <span class="frs-loading-status-final">分析完成，正在展示结果</span>
-    </div>
-  </div>
-</div>
-<style>
-  .frs-loading {{
-    --loading-heading: #0f172a;
-    --loading-ink: #0f172a;
-    --loading-muted: #475569;
-    --loading-panel: #ffffff;
-    --loading-panel-border: rgba(15, 23, 42, .14);
-    --loading-accent: #0f172a;
-    color: var(--loading-heading);
-    min-height: 420px;
-    padding: 10px 0 0;
-    font-family: {_FONT_STACK};
-  }}
-  .frs-loading-heading {{
-    margin: 0 0 28px;
-    font-size: 20px;
-    font-weight: 650;
-    letter-spacing: .02em;
-    color: var(--loading-heading) !important;
-  }}
-  .frs-loading-panel {{
-    max-width: 560px;
-    padding: 24px 24px 20px;
-    border: 1px solid var(--loading-panel-border);
-    border-radius: 28px;
-    background: var(--loading-panel);
-    box-shadow: 0 18px 42px rgba(15, 23, 42, .16);
-    color: var(--loading-ink) !important;
-  }}
-  .frs-loading-list {{
-    display: grid;
-    gap: 20px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }}
-  /* 六个阶段各占 2s，一轮共 12s；下面的标记、勾选与状态行都按这个节拍换算。 */
-  .frs-loading-stage {{
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr);
-    column-gap: 10px;
-    align-items: start;
-    opacity: .82;
-    animation: frs-loading-stage-focus 2s linear both;
-    animation-delay: calc(var(--frs-stage-index) * 2s);
-  }}
-  .frs-loading-stage:nth-child(1) {{ animation-delay: 0s; }}
-  .frs-loading-stage:nth-child(2) {{ animation-delay: 2s; }}
-  .frs-loading-stage:nth-child(3) {{ animation-delay: 4s; }}
-  .frs-loading-stage:nth-child(4) {{ animation-delay: 6s; }}
-  .frs-loading-stage:nth-child(5) {{ animation-delay: 8s; }}
-  .frs-loading-stage:nth-child(6) {{ animation-delay: 10s; }}
-  .frs-loading-marker {{
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    color: var(--loading-ink) !important;
-    font-size: 17px;
-    line-height: 18px;
-    font-weight: 500;
-  }}
-  .frs-loading-dot,
-  .frs-loading-check {{
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-  }}
-  .frs-loading-dot {{
-    color: var(--loading-ink) !important;
-    animation: frs-loading-breathe 2s ease-in-out both;
-    animation-delay: calc(var(--frs-stage-index) * 2s);
-  }}
-  .frs-loading-check {{
-    color: var(--loading-accent) !important;
-    font-size: 16px;
-    font-weight: 700;
-    opacity: 0;
-    animation: frs-loading-check .13s ease-out both;
-    animation-delay: calc((var(--frs-stage-index) * 2s) + 1.76s);
-  }}
-  .frs-loading-copy {{
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }}
-  .frs-loading-copy strong {{
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.45;
-    color: var(--loading-ink) !important;
-  }}
-  .frs-loading-copy span {{
-    color: var(--loading-muted) !important;
-    font-size: 14px;
-    line-height: 1.55;
-  }}
-  .frs-loading-status {{
-    position: relative;
-    min-height: 22px;
-    margin: 24px 0 0 30px;
-    color: var(--loading-muted) !important;
-    font-size: 13px;
-    letter-spacing: .01em;
-    overflow: hidden;
-  }}
-  .frs-loading-status > span {{
-    position: absolute;
-    inset: 0;
-    color: var(--loading-muted) !important;
-    opacity: 0;
-    transform: translateY(3px);
-    animation: frs-loading-status-fade 12s ease both;
-    animation-delay: calc(var(--frs-status-index) * 2s);
-  }}
-  .frs-loading-status-final {{
-    animation: frs-loading-status-final .48s ease 11.88s both !important;
-  }}
-  @media (prefers-color-scheme: dark) {{
-    .frs-loading {{
-      --loading-ink: #f8fafc;
-      --loading-muted: #a7b0bd;
-      --loading-panel: #202224;
-      --loading-panel-border: rgba(255, 255, 255, .06);
-      --loading-accent: #f5f7fa;
-    }}
-  }}
-  @keyframes frs-loading-stage-focus {{
-    0%, 8% {{ opacity: .82; transform: translateX(0); }}
-    10%, 17% {{ opacity: 1; transform: translateX(2px); }}
-    18%, 100% {{ opacity: 1; transform: translateX(0); }}
-  }}
-  @keyframes frs-loading-breathe {{
-    0%, 8% {{ transform: scale(1); opacity: .95; text-shadow: 0 0 0 rgba(255,255,255,0); }}
-    31% {{ transform: scale(1.12); opacity: 1; text-shadow: 0 0 12px rgba(255,255,255,.55); }}
-    70% {{ transform: scale(1); opacity: .95; text-shadow: 0 0 0 rgba(255,255,255,0); }}
-    82% {{ transform: scale(1); opacity: .95; }}
-    90%, 100% {{ transform: scale(1); opacity: 0; }}
-  }}
-  @keyframes frs-loading-check {{
-    0% {{ transform: scale(.55); opacity: 0; }}
-    70% {{ transform: scale(1.16); opacity: 1; }}
-    100% {{ transform: scale(1); opacity: 1; }}
-  }}
-  @keyframes frs-loading-status-fade {{
-    0%, 5% {{ opacity: 0; transform: translateY(3px); }}
-    9%, 16% {{ opacity: 1; transform: translateY(0); }}
-    20%, 100% {{ opacity: 0; transform: translateY(-3px); }}
-  }}
-  @keyframes frs-loading-status-final {{
-    0% {{ opacity: 0; transform: translateY(3px); }}
-    30%, 100% {{ opacity: 1; transform: translateY(0); }}
-  }}
-  @media (max-width: 640px) {{
-    .frs-loading {{ min-height: 380px; }}
-    .frs-loading-panel {{ padding: 22px 18px 18px; border-radius: 22px; }}
-    .frs-loading-copy strong {{ font-size: 15px; }}
-    .frs-loading-copy span {{ font-size: 13px; }}
-  }}
- </style>
-"""
 
 
 def render_result_html(result: Report) -> str:
-    """Render the full result area from an ``AnalysisResult`` payload only."""
-
-    if result.status is AnalysisStatus.COMPLETED:
-        return _render_completed_html(result)
-    return _render_status_html(result)
+    body = (
+        _render_completed_html(result)
+        if result.status is AnalysisStatus.COMPLETED
+        else _render_status_html(result)
+    )
+    if not isinstance(result, AnalysisResultV2) or not result.scene_summary:
+        return body
+    labels = {"sufficient": "可判读", "partial": "部分可判读", "unreadable": "无法判读"}
+    scope = labels.get(result.coverage, "可见范围")
+    notes = "".join(f"<p>补拍建议 · {_esc(item)}</p>" for item in result.retake)
+    return (
+        '<div class="frs"><div class="banner banner-info">'
+        f"<p>{scope} · {_esc(result.scene_summary)}</p>{notes}</div></div>" + body
+    )
 
 
 def render_timing_html(timing: TimingReport | None = None) -> str:
@@ -744,8 +574,7 @@ def render_timing_html(timing: TimingReport | None = None) -> str:
     if timing is None:
         return ""
     rows = "".join(
-        _timing_row_html(item.name, item.seconds, timing.total_seconds)
-        for item in timing.stages
+        _timing_row_html(item.name, item.seconds, timing.total_seconds) for item in timing.stages
     )
     return (
         '<div class="frs"><details class="timing">'
@@ -863,7 +692,14 @@ def _render_finding_html(finding: ReportFinding) -> str:
                 if evidence.bboxes
                 else ""
             )
-            parts.append(f"<li>{_esc(evidence.text)}{tag}</li>")
+            if isinstance(evidence, CheckedEvidence):
+                prefix = _esc(evidence.evidence_id) + " · "
+                notes = "".join(f"<p>{_esc(note)}</p>" for note in evidence.diagnostics)
+                if evidence.location_status == "scene":
+                    tag = "（场景级）"
+            else:
+                prefix, notes = "", ""
+            parts.append(f"<li>{prefix}{_esc(evidence.text)}{tag}{notes}</li>")
         parts.append("</ul></div>")
 
     parts.append('<div class="sec"><span class="sec-label">风险说明</span>')
@@ -874,14 +710,25 @@ def _render_finding_html(finding: ReportFinding) -> str:
     if isinstance(finding, AnalysisFindingV2):
         rules = finding.rules
         warnings = rules.warnings
+        if finding.candidates:
+            labels = {"supported": "证据支持", "unresolved": "待核实", "rejected": "已排除"}
+            parts.append('<div class="sec"><span class="sec-label">代码依据</span><ul>')
+            for candidate in finding.candidates:
+                refs = "、".join(candidate.evidence_ids) or "无引用"
+                parts.append(
+                    f"<li>{labels[candidate.support]} · <code>{_esc(candidate.issue_code)}</code>"
+                    f" · {_esc(refs)} · {_esc('，'.join(candidate.reasons))}</li>"
+                )
+            parts.append("</ul></div>")
         if rules.clauses:
             parts.append('<div class="sec"><span class="sec-label">相关法规</span>')
-            parts.append('<p class="mech">依据模型建议的问题代码关联，尚未经现场核实。</p>')
+            if finding.code_source == "unverified_model_suggestion":
+                parts.append('<p class="mech">依据模型建议的问题代码关联，尚未经现场核实。</p>')
             parts.extend(_render_clause_html(c) for c in rules.clauses[:3])
             if len(rules.clauses) > 3:
                 parts.append(
                     '<details class="more-laws">'
-                    f'<summary>查看其余 {len(rules.clauses) - 3} 条法规</summary>'
+                    f"<summary>查看其余 {len(rules.clauses) - 3} 条法规</summary>"
                 )
                 parts.extend(_render_clause_html(c) for c in rules.clauses[3:])
                 parts.append("</details>")
@@ -935,8 +782,10 @@ def _render_path_html(path: LegalAssociation | DecisionPath) -> str:
     parts = ['<div class="rule-path"><div class="rule-path-head">']
     if isinstance(path, DecisionPath):
         parts.append(
-            f'<strong>{_esc(path.display_name)}</strong><code>{_esc(path.issue_code)}</code>'
+            f"<strong>{_esc(path.display_name)}</strong><code>{_esc(path.issue_code)}</code>"
         )
+        if path.evidence_ids:
+            parts.append(f"<span>证据 {_esc('、'.join(path.evidence_ids))}</span>")
     parts.append(f'<span class="rel {rel_class}">{rel_text}</span></div>')
     if path.missing_conditions:
         parts.append('<ul class="missing-cond">')
@@ -952,10 +801,7 @@ def _render_path_html(path: LegalAssociation | DecisionPath) -> str:
 def _render_penalty_html(penalty: PenaltyAssociation) -> str:
     conditions = "".join(f"<li>{_esc(item)}</li>" for item in penalty.missing_conditions)
     conditions_html = (
-        '<ul class="missing-cond">'
-        "<li><strong>处罚适用还需确认：</strong></li>"
-        f"{conditions}"
-        "</ul>"
+        f'<ul class="missing-cond"><li><strong>处罚适用还需确认：</strong></li>{conditions}</ul>'
         if conditions
         else ""
     )
@@ -963,7 +809,7 @@ def _render_penalty_html(penalty: PenaltyAssociation) -> str:
         '<details class="clause">'
         "<summary>"
         f'<span class="clause-cite">《{_esc(penalty.source_name)}》 '
-        f'{_esc(penalty.clause_number)}</span>'
+        f"{_esc(penalty.clause_number)}</span>"
         f'<code class="clause-id">{_esc(penalty.clause_id)}</code>'
         "</summary>"
         f'<p class="clause-text">{_esc(penalty.clause_text)}</p>'
@@ -985,9 +831,7 @@ def _annotated_for_result(prepared: PreparedImage, result: Report) -> Image.Imag
     return draw_bboxes(prepared, bboxes)
 
 
-def _log_timing(
-    status: AnalysisStatus, timing: TimingReport, settings: Settings
-) -> None:
+def _log_timing(status: str, timing: TimingReport, settings: Settings) -> None:
     """Emit one grep-able latency line per click for offline comparison."""
 
     method = {
@@ -999,61 +843,97 @@ def _log_timing(
         "[耗时] method=%s model=%s status=%s %s",
         method,
         settings.qwen_model,
-        status.value,
+        status,
         timing.summary(),
     )
 
 
 async def _run_analysis_event(
-    image_path: str | None, settings: Settings | None = None
+    image_path: str | None,
+    settings: Settings | None = None,
+    *,
+    run: Run | None = None,
 ) -> tuple[Image.Image | None, str]:
-    """Wire a Gradio upload event to the pipeline and the result renderer.
-
-    One :class:`TimingRecorder` spans the whole click — preparation, pipeline,
-    and report render — so every instrumented stage lands in one breakdown,
-    including the error paths, which are the ones worth measuring when a run
-    is slow enough to time out.
-    """
-
-    app_settings = settings or get_settings()
     if not image_path:
         return None, _EMPTY_HINT_HTML
-
+    app_settings = settings or get_settings()
+    run = run or Run()
     recorder = TimingRecorder()
+    annotated = None
+    drawing_notice = ""
+    status = "failed"
     with capturing(), recording(recorder):
         try:
-            with stage("图片预处理"):
-                prepared = prepare_image(image_path, app_settings)
-        except ImageProcessingError as exc:
-            result = AnalysisResult(
-                status=AnalysisStatus.IMAGE_UNUSABLE, message=str(exc), findings=[]
-            )
-            annotated = None
-        else:
+            result = await analyze_v2(image_path, settings=app_settings, run=run)
+            status = result.status.value
+            with stage(POST_MODEL_STAGE):
+                if run.prepared:
+                    try:
+                        annotated = _annotated_for_result(run.prepared, result)
+                    except Exception:
+                        logger.exception("标注绘制失败 run_id=%s", run.run_id)
+                        drawing_notice = '<p role="alert">标注图生成失败，文字报告仍可查看。</p>'
+                result_html = render_result_html(result)
+            raw_output = captured_model_output()
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
+        except Exception:
+            logger.exception("分析异常 run_id=%s", run.run_id)
+            return None, '<p role="alert">系统分析异常，请检查服务日志。</p>'
+        finally:
+            timing = recorder.snapshot()
+            _log_timing(status, timing, app_settings)
             try:
-                result = await analyze_v2(prepared, settings=app_settings)
-                with stage(POST_MODEL_STAGE):
-                    annotated = _annotated_for_result(prepared, result)
-            except Exception as exc:  # UI 兜底：任何未预期异常都不崩页
-                result = AnalysisResult(
-                    status=AnalysisStatus.MODEL_FAILED,
-                    message=f"系统分析异常：{exc}",
-                    findings=[],
-                )
-                annotated = None
-        with stage(POST_MODEL_STAGE):
-            result_html = render_result_html(result)
-        raw_output = captured_model_output()
-
-    timing = recorder.snapshot()
-    _log_timing(result.status, timing, app_settings)
-    try:
-        append_call_record(status=result.status.value, timing=timing, settings=app_settings)
-    except OSError:
-        logger.exception("调用记录写入失败：%s", app_settings.call_log_path)
+                append_call_record(status=status, timing=timing, settings=app_settings, run=run)
+            except OSError:
+                logger.exception("调用记录写入失败")
     return annotated, (
-        result_html + render_timing_html(timing) + render_model_output_html(raw_output)
+        drawing_notice
+        + result_html
+        + render_timing_html(timing)
+        + render_model_output_html(raw_output)
     )
+
+
+class AnalysisSession:
+    """One Gradio session. Invalidation precedes cancellation, even for stubborn transports."""
+
+    def __init__(self):
+        self.active: asyncio.Task | None = None
+        self.input_path: str | None = None
+
+    def invalidate(self, path: str | None = None) -> None:
+        previous, self.active = self.active, None
+        self.input_path = path
+        if previous and not previous.done():
+            previous.cancel()
+
+    async def stream(
+        self, image_path: str | None, settings: Settings
+    ) -> AsyncIterator[tuple[Image.Image | None, str]]:
+        if not image_path:
+            yield None, _EMPTY_HINT_HTML
+            return
+        if image_path != self.input_path:
+            return
+        self.invalidate(image_path)
+        events: asyncio.Queue[RunEvent | None] = asyncio.Queue()
+        run = Run(on_event=events.put_nowait)
+        task = asyncio.create_task(_run_analysis_event(image_path, settings, run=run))
+        self.active = task
+        task.add_done_callback(lambda _: events.put_nowait(None))
+        try:
+            while (event := await events.get()) is not None:
+                if self.active is not task:
+                    return
+                if event.type != "terminal" and not task.done():
+                    yield None, render_loading_html(event)
+            if self.active is task and not task.cancelled():
+                yield task.result()
+        finally:
+            if self.active is task:
+                self.invalidate(image_path)
 
 
 def build_app(settings: Settings | None = None) -> gr.Blocks:
@@ -1080,7 +960,7 @@ def build_app(settings: Settings | None = None) -> gr.Blocks:
                 )
                 with gr.Row():
                     analyze_button = gr.Button("开始分析", variant="primary")
-                    clear_button = gr.ClearButton(image_input, value="清空")
+                    gr.ClearButton(image_input, value="清空")
                 annotated_output = gr.Image(
                     label="风险标注结果",
                     interactive=False,
@@ -1089,42 +969,33 @@ def build_app(settings: Settings | None = None) -> gr.Blocks:
             with gr.Column(scale=7, min_width=380):
                 result_area = gr.HTML(_EMPTY_HINT_HTML, elem_id="result_area")
 
-        async def on_analyze(image_path: str | None) -> tuple[Image.Image | None, str]:
-            return await _run_analysis_event(image_path, app_settings)
+        session = gr.State(AnalysisSession())
 
-        def clear_analysis_outputs() -> tuple[None, str]:
-            """Clear results whenever the input image changes or is cleared."""
+        async def on_analyze(path: str | None, state: AnalysisSession):
+            async for update in state.stream(path, app_settings):
+                yield update
 
+        async def clear_analysis_outputs(path: str | None, state: AnalysisSession):
+            state.invalidate(path)
             return None, _EMPTY_HINT_HTML
 
-        # show_progress="hidden": 关闭 Gradio 的队列进度遮罩与右下角
-        # "processing | 已用时/预估总时长" 计时器；加载期间的反馈由页面自带的
-        # 六阶段视觉加载态承担（见 render_loading_html）。
         analysis_event = analyze_button.click(
-            render_loading_html,
-            outputs=result_area,
-            show_progress="hidden",
-            js=_START_SCAN_JS,
-        ).then(
             on_analyze,
-            inputs=image_input,
+            inputs=[image_input, session],
             outputs=[annotated_output, result_area],
             show_progress="hidden",
+            js=_START_SCAN_JS,
+            concurrency_limit=None,
         )
         analysis_event.then(fn=None, js=_STOP_SCAN_JS)
         image_input.change(
             clear_analysis_outputs,
+            inputs=[image_input, session],
             outputs=[annotated_output, result_area],
+            queue=False,
             show_progress="hidden",
             js=_STOP_SCAN_JS,
         )
-        clear_button.click(
-            clear_analysis_outputs,
-            outputs=[annotated_output, result_area],
-            show_progress="hidden",
-            js=_STOP_SCAN_JS,
-        )
-
     return app
 
 
@@ -1149,9 +1020,7 @@ def _ensure_localhost_proxy_bypass() -> None:
     required_hosts = ("127.0.0.1", "localhost")
     for variable in ("NO_PROXY", "no_proxy"):
         entries = [
-            entry.strip()
-            for entry in os.environ.get(variable, "").split(",")
-            if entry.strip()
+            entry.strip() for entry in os.environ.get(variable, "").split(",") if entry.strip()
         ]
         normalized = {entry.lower() for entry in entries}
         for host in required_hosts:

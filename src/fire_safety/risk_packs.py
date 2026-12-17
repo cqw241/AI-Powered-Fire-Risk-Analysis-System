@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Sequence
 
@@ -100,10 +99,20 @@ class RuleCatalog(BaseModel):
     schema_version: NonEmptyStr
     catalog_id: NonEmptyStr
     issue_codes: tuple[IssueCodeDefinition, ...]
+    pack_versions: dict[str, str] = Field(default_factory=dict)
     bindings: tuple[RuleBinding, ...]
     penalty_bindings: tuple[PenaltyBinding, ...] = ()
     clauses: tuple[Clause, ...]
     max_visible_clauses_per_finding: Annotated[StrictInt, Field(gt=0)] = 3
+
+    def snapshot(self) -> "RuleCatalog":
+        """Validate injected and potentially edited catalogs before sending an image."""
+        try:
+            catalog = RuleCatalog.model_validate(self.model_dump())
+            _validate_catalog(catalog)
+            return catalog
+        except (TypeError, ValueError, KeyError) as exc:
+            raise RuleDataError("无效的规则目录") from exc
 
     @classmethod
     def from_raw(
@@ -190,6 +199,7 @@ def load_risk_pack_catalog(root: str | Path = RISK_PACKS_DIR) -> RuleCatalog:
         clauses=tuple(item for pack in enabled for item in pack.clauses),
         schema_version="1.0",
         catalog_id=catalog_id,
+        pack_versions={p.manifest.pack_id: p.manifest.version for p in enabled},
         max_visible_clauses_per_finding=3,
         error_context=f"Risk Pack 合并后结构或引用无效（{pack_ids}）",
     )
@@ -237,9 +247,8 @@ def load_issue_code_definitions(path: str | Path) -> tuple[IssueCodeDefinition, 
     return definitions
 
 
-@lru_cache
 def get_rule_catalog() -> RuleCatalog:
-    """Return the process-wide merged catalog of enabled Risk Packs."""
+    """Read once per run so a changed or damaged pack cannot hide behind a stale cache."""
 
     return load_risk_pack_catalog()
 
@@ -324,6 +333,7 @@ def _build_rule_catalog(
     catalog_id: str,
     max_visible_clauses_per_finding: int,
     error_context: str,
+    pack_versions: dict[str, str] | None = None,
 ) -> RuleCatalog:
     """Build and cross-validate the catalog used by every loading entry point."""
 
@@ -332,6 +342,7 @@ def _build_rule_catalog(
             {
                 "schema_version": schema_version,
                 "catalog_id": catalog_id,
+                "pack_versions": pack_versions or {},
                 "issue_codes": issue_codes,
                 "bindings": bindings,
                 "penalty_bindings": penalty_bindings,

@@ -57,6 +57,10 @@ class FakeChunkStream:
                 choices=[SimpleNamespace(delta=SimpleNamespace(content=text))],
                 usage=None,
             )
+        yield SimpleNamespace(
+            choices=[SimpleNamespace(delta=SimpleNamespace(content=None), finish_reason="stop")],
+            usage=None,
+        )
         if self._usage is not None:
             yield SimpleNamespace(choices=[], usage=self._usage)
 
@@ -90,6 +94,12 @@ class FakeCompletions:
 
 
 class FakeClient:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
     def __init__(self, completions: FakeCompletions):
         self.chat = SimpleNamespace(completions=completions)
 

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     qwen_api_key: SecretStr | None = None
     qwen_model: str = "Qwen3.8-27B"
     qwen_provider: Literal["dashscope", "llamacpp", "vllm"] = "dashscope"
+    qwen_response_format: Literal["json_schema", "json_object"] = "json_schema"
+    qwen_timeout_seconds: float = Field(default=120, gt=0, allow_inf_nan=False)
+    qwen_max_tokens: int = Field(default=8192, gt=0)
     qwen_max_pixels: int = Field(default=8_388_608, ge=65_536, le=16_777_216)
     qwen_reasoning_effort: Literal["none", "low", "medium", "xhigh"] | None = None
     qwen_temperature: float | None = Field(default=None, ge=0, le=2)

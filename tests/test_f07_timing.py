@@ -57,9 +57,11 @@ async def fake_qwen(image: PreparedImage, *, settings: Settings | None = None) -
     return VisualInvestigation.model_validate(VALID_VISUAL_OUTPUT)
 
 
-async def stub_analyze(prepared: object, *, settings: Settings | None = None) -> AnalysisResult:
+async def stub_analyze(prepared: object, *, settings=None, run=None) -> AnalysisResult:
     """Stand-in for the instrumented pipeline: the event handler owns the recorder."""
 
+    with stage("图片预处理"):
+        run.prepared = prepare_image(prepared, settings)
     # 与真实链路一样：准备 + 请求是相邻的两段同名记录，返回后的解析另起一段。
     with stage("模型请求"):
         pass
@@ -402,7 +404,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     records = [json.loads(line) for line in call_log_path.read_text(encoding="utf-8").splitlines()]
     assert len(records) == 1
     record = records[0]
-    assert record["schema_version"] == "1.0"
+    assert record["schema_version"] == "2.0"
     assert record["status"] == "completed"
     assert record["invocation_method"] == "Llama.cpp"
     assert record["model_name"] == "Qwen3.8-27B"
@@ -439,7 +441,7 @@ def test_analysis_event_shows_the_raw_model_output(tmp_path, monkeypatch) -> Non
     image_path = tmp_path / "scene.png"
     image_path.write_bytes(png_bytes())
 
-    async def stubbed_analyze(image, *, settings=None):
+    async def stubbed_analyze(image, *, settings=None, run=None):
         async def qwen_client(prepared, *, settings=None):
             return await analyze_image(
                 prepared,
@@ -447,7 +449,7 @@ def test_analysis_event_shows_the_raw_model_output(tmp_path, monkeypatch) -> Non
                 client=FakeClient(FakeCompletions()),  # type: ignore[arg-type]
             )
 
-        return await analyze_v2(image, qwen_analyzer=qwen_client, settings=settings)
+        return await analyze_v2(image, qwen_analyzer=qwen_client, settings=settings, run=run)
 
     monkeypatch.setattr(ui, "analyze_v2", stubbed_analyze)
     settings = Settings(

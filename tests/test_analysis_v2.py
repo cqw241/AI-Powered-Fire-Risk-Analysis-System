@@ -7,7 +7,7 @@ import jsonschema
 import pytest
 from test_f03_qwen import FakeClient, FakeCompletions, configured_settings, prepared_image
 
-from fire_safety import PROJECT_ROOT, qwen
+from fire_safety import PROJECT_ROOT, models
 from fire_safety.pipeline import analyze_v2, to_v1
 from fire_safety.rules import get_rule_catalog, resolve_rules
 from fire_safety.schemas import AnalysisResultV2, AnalysisStatus, load_analysis_result_schema
@@ -51,8 +51,12 @@ def test_single_model_request_shares_the_injected_snapshot(monkeypatch):
     item = next(d for d in catalog.issue_codes if d.code == "PASSAGE_OBSTRUCTED")
     item.definition = "仅本次快照中的定义"
     item.default_action = "仅本次快照中的整改建议"
-    completions = FakeCompletions()
-    monkeypatch.setattr(qwen, "AsyncOpenAI", lambda **kwargs: FakeClient(completions))
+    payload = _read("examples/single_pass.example.json")
+    payload["findings"][0]["candidates"] = [
+        {"issue_code": "PASSAGE_OBSTRUCTED", "evidence_ids": ["E1"]}
+    ]
+    completions = FakeCompletions(content=json.dumps(payload))
+    monkeypatch.setattr(models, "AsyncOpenAI", lambda **kwargs: FakeClient(completions))
     result = asyncio.run(
         analyze_v2(prepared_image(), rule_catalog=catalog, settings=configured_settings())
     )
@@ -60,7 +64,7 @@ def test_single_model_request_shares_the_injected_snapshot(monkeypatch):
     assert item.definition in request["messages"][0]["content"]
     assert result.snapshot_id.startswith(catalog.catalog_id + "@sha256:")
     [finding] = result.findings
-    assert finding.code_source == "unverified_model_suggestion"
+    assert finding.code_source == "evidence_checked"
     assert finding.rules.actions[0].text == item.default_action
     assert len(finding.rules.clauses) == 5
     assert to_v1(result).findings[0].recommended_action == item.default_action
