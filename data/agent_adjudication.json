@@ -1,0 +1,66 @@
+{
+  "H01": {
+    "reject": [
+      "PASSAGE_OBSTRUCTED"
+    ]
+  },
+  "H04": {
+    "reject": [
+      "COMBUSTIBLE_NEAR_ELECTRICAL_EQUIPMENT",
+      "DISTRIBUTION_BOX_OPEN_OR_DAMAGED",
+      "TEMPORARY_WIRING_VISIBLE_HAZARD"
+    ]
+  },
+  "H05": {
+    "reject": [
+      "FIRE_SHUTTER_OBSTRUCTED"
+    ]
+  },
+  "H06": {
+    "accept": [
+      "PASSAGE_OBSTRUCTED"
+    ]
+  },
+  "H08": {
+    "accept": [
+      "MIXED_USE_SLEEPING_CONCERN"
+    ],
+    "reject": [
+      "PASSAGE_OBSTRUCTED"
+    ]
+  },
+  "H09": {
+    "reject": [
+      "EVACUATION_SIGN_OBSCURED"
+    ]
+  },
+  "H10": {
+    "reject": [
+      "SPRINKLER_OBSTRUCTED"
+    ]
+  },
+  "H12": {
+    "reject": [
+      "FIRE_FACILITY_DAMAGED_OR_DISABLED"
+    ]
+  },
+  "H13": {
+    "accept": [
+      "HYDRANT_OBSTRUCTED"
+    ],
+    "reject": [
+      "PASSAGE_OBSTRUCTED"
+    ]
+  },
+  "H14": {
+    "accept": [
+      "COMBUSTIBLE_NEAR_ELECTRICAL_EQUIPMENT"
+    ]
+  },
+  "H15": {
+    "reject": [
+      "DISTRIBUTION_BOX_OPEN_OR_DAMAGED",
+      "ELECTRICAL_WIRING_VISIBLE_DAMAGE"
+    ]
+  }
+}

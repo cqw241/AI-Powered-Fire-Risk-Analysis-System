@@ -669,6 +669,55 @@
       ],
       "title": "RuleStatus",
       "type": "string"
+    },
+    "ToolResult": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "target": {
+          "minLength": 1,
+          "title": "Target",
+          "type": "string"
+        },
+        "crop_px": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Crop Px"
+        }
+      },
+      "required": [
+        "tool",
+        "target"
+      ],
+      "title": "ToolResult",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -676,10 +725,40 @@
     "schema_version": {
       "enum": [
         "2.0",
-        "2.1"
+        "2.1",
+        "2.2"
       ],
       "title": "Schema Version",
       "type": "string"
+    },
+    "mode": {
+      "default": "single_pass",
+      "enum": [
+        "single_pass",
+        "agent"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolResult"
+      },
+      "title": "Tools",
+      "type": "array"
+    },
+    "review_error": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Review Error"
     },
     "snapshot_id": {
       "anyOf": [

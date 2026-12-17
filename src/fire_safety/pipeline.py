@@ -9,6 +9,7 @@ from typing import Protocol, TypeAlias
 
 from pydantic import ValidationError
 
+from fire_safety import agent
 from fire_safety.events import Run
 from fire_safety.image import (
     ImageProcessingError,
@@ -42,7 +43,7 @@ from fire_safety.schemas import (
     OriginalView,
     VisualInvestigation,
 )
-from fire_safety.settings import Settings
+from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, stage
 
 ImageSource: TypeAlias = PreparedImage | bytes | bytearray | str | Path
@@ -133,6 +134,11 @@ async def analyze_v2(
         run.failure = Failure(stage="internal", reason="unexpected_error", retryable=False)
         run.emit("terminal", "failed")
         raise
+    if run.mode == "agent":
+        result.schema_version = "2.2"
+        result.mode = "agent"
+        result.tools = run.tools
+    result.review_error = run.review_error
     result.run_id = run.run_id
     result.view = run.view
     result.snapshot_id = run.snapshot_id
@@ -180,9 +186,15 @@ async def _investigate(
         run.pack_versions = catalog.pack_versions
         run.emit("snapshot_ready")
         if analyzer is None:
-            visual = await request_investigation(
-                prepared, settings=settings, rule_catalog=catalog, run=run
-            )
+            settings = settings or get_settings()
+            if settings.analysis_mode == "agent" and agent.supported(settings):
+                visual = await agent.investigate(prepared, settings, catalog, run)
+            else:
+                if settings.analysis_mode == "agent":
+                    run.review_error = "unsupported_endpoint"
+                visual = await request_investigation(
+                    prepared, settings=settings, rule_catalog=catalog, run=run
+                )
         else:
             # Explicit injection is also the offline adapter for archived PR 1 responses.
             raw = await analyzer(prepared, settings=settings)

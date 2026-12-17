@@ -6,7 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from fire_safety.image import PreparedImage
-from fire_safety.schemas import Failure, OriginalView
+from fire_safety.schemas import Failure, OriginalView, ToolResult
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,13 @@ class Run:
     response_sha256: str | None = None
     finish_reason: str | None = None
     failure: Failure | None = None
+    mode: str = "single_pass"
+    focus: str | None = None
+    deadline_seconds: float = float("inf")
+    attempts: list[dict] = field(default_factory=list)
+    tools: list[ToolResult] = field(default_factory=list)
+    review_error: str | None = None
+    outputs: list[str] = field(default_factory=list, repr=False)
 
     @property
     def finished(self) -> bool:
@@ -69,5 +76,9 @@ class Run:
             "failure_reason": self.failure.reason if self.failure else None,
             "failure_stage": self.failure.stage if self.failure else None,
             "retryable": self.failure.retryable if self.failure else None,
+            "mode": self.mode,
+            "attempts": self.attempts,
+            "tools": [t.model_dump() for t in self.tools],
+            "review_error": self.review_error,
             "events": [asdict(event) for event in self.events],
         }

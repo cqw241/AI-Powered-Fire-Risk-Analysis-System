@@ -152,6 +152,24 @@ class Investigation(VisualModel):
     findings: list[ObservedFinding]
 
 
+class ToolRequest(VisualModel):
+    tool: Literal["crop_image", "get_issue_definition", "inspect_evidence"]
+    question: NonEmptyStr
+    target: str
+    bbox_1000: list[StrictInt]
+
+
+class AgentTurn(Investigation):
+    action: Literal["review", "submit_findings", "request_more_evidence"]
+    requests: list[ToolRequest]
+
+
+class ToolResult(VisualModel):
+    tool: NonEmptyStr
+    target: NonEmptyStr
+    crop_px: tuple[int, int, int, int] | None = None
+
+
 class LegalRelation(StrEnum):
     """How directly a clause relates to visible evidence."""
 
@@ -292,7 +310,10 @@ class AnalysisFindingV2(FindingDetails):
 
 
 class AnalysisResultV2(VisualModel):
-    schema_version: Literal["2.0", "2.1"]
+    schema_version: Literal["2.0", "2.1", "2.2"]
+    mode: Literal["single_pass", "agent"] = "single_pass"
+    tools: list[ToolResult] = Field(default_factory=list)
+    review_error: NonEmptyStr | None = None
     snapshot_id: NonEmptyStr | None = None
     run_id: NonEmptyStr | None = None
     view: OriginalView | None = None

@@ -48,12 +48,12 @@ def build_call_record(
     }
     for stage in timing.stages:
         if field := _STAGE_FIELDS.get(stage.name):
-            record[field] = round(stage.seconds, 6)
+            record[field] = round((record[field] or 0) + stage.seconds, 6)
     for item in timing.notes:
         if item.name in {"ttfb", "ttft"}:
             record[f"{item.name}_seconds"] = _parse_seconds(item.value)
         elif item.name in {"prompt_tokens", "completion_tokens", "reasoning_tokens"}:
-            record[item.name] = item.value
+            record[item.name] = (record[item.name] or 0) + item.value
     if run:
         record.update(run.audit())
         record.update(
