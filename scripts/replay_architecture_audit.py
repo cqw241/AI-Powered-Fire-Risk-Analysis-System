@@ -1,4 +1,4 @@
-"""Offline PR 1 acceptance: compare both wire formats to independent pack data."""
+"""Validate report projections and binding paths against independent pack data."""
 
 import argparse
 import asyncio

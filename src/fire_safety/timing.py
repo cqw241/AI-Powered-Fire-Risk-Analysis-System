@@ -1,15 +1,4 @@
-"""Per-request stage timing for one analysis run.
-
-The analysis path is instrumented with :func:`stage` blocks. Recording is
-opt-in: without an active :class:`TimingRecorder`, :func:`stage` does nothing.
-That keeps timing out of every public signature — the pipeline and the Qwen
-client never take a timing argument, and their test doubles stay unchanged —
-while ``ui._run_analysis_event`` still collects one breakdown per click.
-
-Stages are measured independently and never nest, so one recorded run reads as
-a chronological breakdown: 图片预处理, 模型请求, and 后续处理, the three
-segments a reader of the result page sees.
-"""
+"""Measure analysis stages and token usage with a context-local TimingRecorder."""
 
 from __future__ import annotations
 
@@ -19,10 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from time import perf_counter
 
-# 跨模块共享的阶段名：模型返回之后的全部工作——响应解析与校验、Finding 清洗、
-# Issue Code 与法规关联、标注图绘制、结果渲染——是同一步骤的若干段，分别落在
-# qwen.py、pipeline.py 和 ui.py。名字相同且相邻的记录会被合并成一行，使这一步骤
-# 在面板和日志里仍是一段连续测量。
+# 相邻的同名计时区间在页面和日志中合并。
 POST_MODEL_STAGE = "后续处理"
 
 

@@ -1,10 +1,4 @@
-"""Gradio page and result rendering for the fire risk analysis system.
-
-The page is deliberately thin. ``render_result_html`` consumes the
-``AnalysisResult`` payload only — the renderer never re-derives facts,
-reorders findings, or re-runs rule logic. Design decisions are recorded in
-``docs/ui-design.md``.
-"""
+"""Gradio upload, progress and report rendering. See docs/ui-design.md."""
 
 from __future__ import annotations
 
