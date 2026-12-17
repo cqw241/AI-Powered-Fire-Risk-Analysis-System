@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from enum import StrEnum
-from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
 from pydantic import (
@@ -16,11 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-from fire_safety import PROJECT_ROOT
 from fire_safety.vocabulary import CONDITIONS, SUBJECTS
-
-VISUAL_SCHEMA_PATH = PROJECT_ROOT / "schemas" / "visual_investigation.schema.json"
-ANALYSIS_SCHEMA_PATH = PROJECT_ROOT / "schemas" / "analysis_result.schema.json"
 
 NonEmptyStr: TypeAlias = Annotated[
     str,
@@ -42,56 +36,6 @@ class VisualModel(BaseModel):
     """Base configuration shared by all model-facing schemas."""
 
     model_config = ConfigDict(extra="forbid")
-
-
-class VisualRegion(VisualModel):
-    """A visible image region using the normalized 0-1000 coordinate space."""
-
-    region_id: NonEmptyStr
-    bbox_1000: NormalizedBBox
-    label: NonEmptyStr
-
-
-class Evidence(VisualModel):
-    """Visible evidence supporting a finding."""
-
-    text: NonEmptyStr
-    region_ids: list[NonEmptyStr]
-
-    @field_validator("region_ids")
-    @classmethod
-    def validate_unique_region_ids(cls, value: list[str]) -> list[str]:
-        if len(value) != len(set(value)):
-            raise ValueError("region_ids must not contain duplicates")
-        return value
-
-
-class Finding(VisualModel):
-    """One model-discovered fire-safety concern."""
-
-    finding_id: NonEmptyStr
-    title: NonEmptyStr
-    description: NonEmptyStr
-    risk_mechanism: NonEmptyStr
-    risk_priority: RiskPriority
-    evidence: Annotated[list[Evidence], Field(min_length=1)]
-    suggested_issue_codes: list[NonEmptyStr]
-    limitations: list[NonEmptyStr]
-
-    @field_validator("suggested_issue_codes")
-    @classmethod
-    def validate_unique_issue_codes(cls, value: list[str]) -> list[str]:
-        if len(value) != len(set(value)):
-            raise ValueError("suggested_issue_codes must not contain duplicates")
-        return value
-
-
-class VisualInvestigation(VisualModel):
-    """Complete structured output returned by the visual investigator."""
-
-    scene_summary: NonEmptyStr
-    regions: list[VisualRegion]
-    findings: list[Finding]
 
 
 class Observation(VisualModel):
@@ -186,23 +130,6 @@ class ClauseCitation(VisualModel):
     clause_text: NonEmptyStr
 
 
-class PenaltyAssociation(ClauseCitation):
-    missing_conditions: list[NonEmptyStr]
-
-
-class LegalAssociation(ClauseCitation):
-    relation: LegalRelation
-    missing_conditions: list[NonEmptyStr]
-    penalties: list[PenaltyAssociation] = Field(default_factory=list)
-
-
-class AnalysisEvidence(VisualModel):
-    """Evidence projected to pixel-independent bbox payloads for the result."""
-
-    text: NonEmptyStr
-    bboxes: list[NormalizedBBox]
-
-
 class RuleStatus(StrEnum):
     """Outcome of applying the local rule catalog to a Finding's Issue Codes."""
 
@@ -211,36 +138,19 @@ class RuleStatus(StrEnum):
     NO_BINDING = "no_binding"
 
 
-class FindingDetails(VisualModel):
-    """Visual facts common to both report formats."""
-
-    finding_id: NonEmptyStr
-    title: NonEmptyStr
-    description: NonEmptyStr
-    risk_priority: RiskPriority
-    risk_mechanism: NonEmptyStr
-    evidence: Annotated[list[AnalysisEvidence], Field(min_length=1)]
-    limitations: list[NonEmptyStr]
-
-
-class AnalysisFinding(FindingDetails):
-    legal_associations: list[LegalAssociation]
-    recommended_action: NonEmptyStr
-    rule_status: RuleStatus
-    rule_warnings: list[NonEmptyStr]
-
-
 class AnalysisStatus(StrEnum):
     """Top-level analysis lifecycle status values."""
 
     COMPLETED = "completed"
     NO_FINDINGS = "no_findings"
     IMAGE_UNUSABLE = "image_unusable"
-    MODEL_FAILED = "model_failed"
+    FAILED = "failed"
+    NEEDS_EVIDENCE = "needs_evidence"
     INVALID_MODEL_OUTPUT = "invalid_model_output"
 
 
-class PenaltyPath(PenaltyAssociation):
+class PenaltyPath(ClauseCitation):
+    missing_conditions: list[NonEmptyStr]
     penalty_binding_id: NonEmptyStr
 
 
@@ -274,7 +184,8 @@ class RuleResolution(VisualModel):
     warnings: list[NonEmptyStr]
 
 
-class CheckedEvidence(Observation, AnalysisEvidence):
+class CheckedEvidence(Observation):
+    bboxes: list[NormalizedBBox]
     location_status: Literal["located", "scene", "broken"]
     diagnostics: list[NonEmptyStr]
 
@@ -297,20 +208,20 @@ class Failure(VisualModel):
     retryable: bool
 
 
-class InvestigationStatus(StrEnum):
-    FAILED = "failed"
-    NEEDS_EVIDENCE = "needs_evidence"
-
-
-class AnalysisFindingV2(FindingDetails):
-    evidence: Annotated[list[CheckedEvidence | AnalysisEvidence], Field(min_length=1)]
-    candidates: list[CodeCandidate] = Field(default_factory=list)
-    code_source: Literal["unverified_model_suggestion", "evidence_checked"]
+class AnalysisFinding(VisualModel):
+    finding_id: NonEmptyStr
+    title: NonEmptyStr
+    description: NonEmptyStr
+    risk_priority: RiskPriority
+    risk_mechanism: NonEmptyStr
+    limitations: list[NonEmptyStr]
+    evidence: Annotated[list[CheckedEvidence], Field(min_length=1)]
+    candidates: list[CodeCandidate]
     rules: RuleResolution
 
 
-class AnalysisResultV2(VisualModel):
-    schema_version: Literal["2.0", "2.1", "2.2"]
+class AnalysisResult(VisualModel):
+    schema_version: Literal["2.2"] = "2.2"
     mode: Literal["single_pass", "agent"] = "single_pass"
     tools: list[ToolResult] = Field(default_factory=list)
     review_error: NonEmptyStr | None = None
@@ -322,93 +233,9 @@ class AnalysisResultV2(VisualModel):
     retake: list[NonEmptyStr] = Field(default_factory=list)
     failure: Failure | None = None
     finish_reason: NonEmptyStr | None = None
-    status: AnalysisStatus | InvestigationStatus
-    message: NonEmptyStr | None = None
-    findings: list[AnalysisFindingV2]
-
-    def to_payload(self) -> dict[str, object]:
-        return self.model_dump(mode="json", exclude_none=True)
-
-
-class AnalysisResult(VisualModel):
-    """Compatibility report for v1 consumers."""
-
     status: AnalysisStatus
     message: NonEmptyStr | None = None
     findings: list[AnalysisFinding]
 
     def to_payload(self) -> dict[str, object]:
-        """Serialize to the canonical ``analysis_result.schema.json`` payload.
-
-        ``message`` is omitted rather than emitted as ``null``: the checked-in
-        schema declares it optional and typed ``string``, and forbids
-        additional properties. Every consumer that serializes a result must go
-        through here so the wire format stays schema-valid.
-        """
-
         return self.model_dump(mode="json", exclude_none=True)
-
-
-def load_visual_investigation_schema(
-    path: str | Path = VISUAL_SCHEMA_PATH,
-) -> dict[str, object]:
-    """Load the checked-in JSON Schema sent to the model provider."""
-
-    return _load_schema(path, "visual investigation")
-
-
-def load_analysis_result_schema(
-    path: str | Path = ANALYSIS_SCHEMA_PATH,
-) -> dict[str, object]:
-    """Load the checked-in JSON Schema describing the pipeline result."""
-
-    return _load_schema(path, "analysis result")
-
-
-def _load_schema(path: str | Path, label: str) -> dict[str, object]:
-    schema_path = Path(path)
-    with schema_path.open(encoding="utf-8") as schema_file:
-        schema = json.load(schema_file)
-    if not isinstance(schema, dict):
-        raise ValueError(f"{label} schema must be a JSON object")
-    return schema
-
-
-__all__ = [
-    "CandidateRef",
-    "CheckedEvidence",
-    "CodeCandidate",
-    "Failure",
-    "Investigation",
-    "InvestigationStatus",
-    "Observation",
-    "ObservedFinding",
-    "ObservedRegion",
-    "OriginalView",
-    "ClauseCitation",
-    "ClauseGroup",
-    "DecisionPath",
-    "PenaltyPath",
-    "RecommendedAction",
-    "RuleResolution",
-    "AnalysisFindingV2",
-    "AnalysisResultV2",
-    "ANALYSIS_SCHEMA_PATH",
-    "Evidence",
-    "AnalysisFinding",
-    "AnalysisEvidence",
-    "AnalysisResult",
-    "AnalysisStatus",
-    "Finding",
-    "LegalAssociation",
-    "LegalRelation",
-    "NormalizedBBox",
-    "PenaltyAssociation",
-    "RiskPriority",
-    "RuleStatus",
-    "VISUAL_SCHEMA_PATH",
-    "VisualInvestigation",
-    "VisualRegion",
-    "load_analysis_result_schema",
-    "load_visual_investigation_schema",
-]

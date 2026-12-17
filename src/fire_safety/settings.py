@@ -54,12 +54,6 @@ class Settings(BaseSettings):
             raise ValueError(f"unsupported image formats: {', '.join(sorted(unsupported))}")
         return normalized
 
-    @property
-    def qwen_configured(self) -> bool:
-        """Check for a configured base URL and API key."""
-
-        return bool(self.qwen_base_url and self.qwen_api_key)
-
 
 @lru_cache
 def get_settings() -> Settings:

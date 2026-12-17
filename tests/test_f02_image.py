@@ -8,7 +8,6 @@ from PIL import Image
 import fire_safety.image as image_module
 from fire_safety.image import (
     ImageProcessingError,
-    ImageStatus,
     InvalidBoundingBox,
     bbox_to_pixels,
     draw_bboxes,
@@ -47,7 +46,7 @@ def test_prepare_image_decodes_supported_formats(image_format: str) -> None:
     assert prepared.image.size == (20, 10)
     assert prepared.width == 20
     assert prepared.height == 10
-    with Image.open(BytesIO(prepared.qwen_bytes)) as qwen_image:
+    with Image.open(BytesIO(prepared.image_bytes)) as qwen_image:
         assert qwen_image.size == prepared.image.size
 
 
@@ -57,7 +56,7 @@ def test_exif_orientation_is_applied_to_both_image_and_qwen_payload() -> None:
     assert prepared.image.size == (10, 20)
     assert prepared.width == 10
     assert prepared.height == 20
-    with Image.open(BytesIO(prepared.qwen_bytes)) as qwen_image:
+    with Image.open(BytesIO(prepared.image_bytes)) as qwen_image:
         assert qwen_image.size == (10, 20)
 
 
@@ -65,7 +64,6 @@ def test_invalid_image_maps_to_image_unusable() -> None:
     with pytest.raises(ImageProcessingError) as error:
         prepare_image(b"not an image")
 
-    assert error.value.status is ImageStatus.IMAGE_UNUSABLE
     assert error.value.reason == "decode_failed"
 
 
@@ -78,7 +76,6 @@ def test_decompression_bomb_maps_to_image_unusable(monkeypatch: pytest.MonkeyPat
     with pytest.raises(ImageProcessingError) as error:
         prepare_image(b"valid-looking payload")
 
-    assert error.value.status is ImageStatus.IMAGE_UNUSABLE
     assert error.value.reason == "decode_failed"
 
 
@@ -91,7 +88,6 @@ def test_reencoding_failure_maps_to_image_unusable(monkeypatch: pytest.MonkeyPat
     with pytest.raises(ImageProcessingError) as error:
         prepare_image(image_bytes("PNG"))
 
-    assert error.value.status is ImageStatus.IMAGE_UNUSABLE
     assert error.value.reason == "encode_failed"
 
 
@@ -99,7 +95,6 @@ def test_unsupported_format_maps_to_image_unusable() -> None:
     with pytest.raises(ImageProcessingError) as error:
         prepare_image(image_bytes("GIF"))
 
-    assert error.value.status == "image_unusable"
     assert error.value.reason == "unsupported_format"
 
 

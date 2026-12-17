@@ -7,7 +7,6 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
-from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
@@ -21,38 +20,25 @@ from pydantic import ValidationError
 from fire_safety import PROJECT_ROOT
 from fire_safety.events import Run
 from fire_safety.image import PreparedImage
-from fire_safety.model_output import capture_model_output
 from fire_safety.risk_packs import (
     RuleCatalog,
     RuleDataError,
-    get_rule_catalog,
-    load_issue_code_definitions,
+    load_risk_pack_catalog,
 )
 from fire_safety.schemas import (
     AgentTurn,
     Investigation,
-    VisualInvestigation,
-    load_visual_investigation_schema,
 )
 from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
 from fire_safety.vocabulary import PREREQUISITES
 
-PROMPT_PATH = PROJECT_ROOT / "prompts" / "visual_investigator.md"
+PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
 ISSUE_CATALOG_PLACEHOLDER = "{{ISSUE_CATALOG}}"
 
 
-class QwenStatus(StrEnum):
-    """Pipeline-facing status values produced by the model stage."""
-
-    MODEL_FAILED = "model_failed"
-    INVALID_MODEL_OUTPUT = "invalid_model_output"
-
-
 class QwenError(RuntimeError):
-    """Compatibility error with a stable reason and retry classification."""
-
-    status = QwenStatus.MODEL_FAILED
+    """Model error with a stable reason and retry classification."""
 
     def __init__(self, message: str, *, reason: str, retryable: bool = False):
         super().__init__(message)
@@ -63,42 +49,28 @@ class QwenError(RuntimeError):
 class QwenConfigurationError(QwenError):
     """Raised before a request when required local configuration is missing."""
 
-    status = QwenStatus.MODEL_FAILED
-
 
 class QwenRequestError(QwenError):
     """Raised when the provider request fails."""
-
-    status = QwenStatus.MODEL_FAILED
 
 
 class InvalidModelOutputError(QwenError):
     """Raised when a provider response cannot satisfy the visual schema."""
 
-    status = QwenStatus.INVALID_MODEL_OUTPUT
-
 
 def build_visual_prompt(
     prompt_path: str | Path = PROMPT_PATH,
-    issue_codes_path: str | Path | None = None,
     *,
     rule_catalog: RuleCatalog | None = None,
-    with_evidence: bool = False,
 ) -> str:
     """Load the visual prompt and inject the unified controlled Issue Code catalog."""
 
     try:
         template = Path(prompt_path).read_text(encoding="utf-8")
-        if issue_codes_path is not None and rule_catalog is not None:
-            raise RuleDataError("issue_codes_path 和 rule_catalog 不能同时提供")
-        definitions = (
-            load_issue_code_definitions(issue_codes_path)
-            if issue_codes_path is not None
-            else (rule_catalog or get_rule_catalog()).issue_codes
-        )
+        definitions = (rule_catalog or load_risk_pack_catalog()).issue_codes
         catalog_lines = []
         for item in definitions:
-            pair = PREREQUISITES.get(item.code) if with_evidence else None
+            pair = PREREQUISITES.get(item.code)
             label = f"（{pair[0]} / {pair[1]}）" if pair else ""
             catalog_lines.append(f"- `{item.code}`{label}：{item.definition}")
     except (OSError, RuleDataError) as exc:
@@ -116,7 +88,7 @@ def build_visual_prompt(
 
 
 def _image_data_url(image: PreparedImage) -> str:
-    payload = base64.b64encode(image.qwen_bytes).decode("ascii")
+    payload = base64.b64encode(image.image_bytes).decode("ascii")
     return f"data:{image.media_type};base64,{payload}"
 
 
@@ -201,7 +173,6 @@ def _build_request(
     settings: Settings,
     catalog: RuleCatalog | None,
     run: Run,
-    legacy: bool,
     context: list | None = None,
 ) -> dict[str, Any]:
     try:
@@ -221,17 +192,10 @@ def _build_request(
         and settings.qwen_model.strip()
     ):
         raise QwenConfigurationError("Qwen 服务配置不完整", reason="missing_qwen_configuration")
-    try:
-        schema = load_visual_investigation_schema() if legacy else Investigation.model_json_schema()
-        prompt = build_visual_prompt(
-            PROMPT_PATH if legacy else PROMPT_PATH.with_name("single_pass.md"),
-            rule_catalog=catalog,
-            with_evidence=not legacy,
-        )
-    except (OSError, ValueError) as exc:
-        raise QwenConfigurationError("无法加载视觉契约", reason="invalid_schema") from exc
+    contract = AgentTurn if run.mode == "agent" else Investigation
+    schema = contract.model_json_schema()
+    prompt = build_visual_prompt(rule_catalog=catalog)
     if run.mode == "agent":
-        schema = AgentTurn.model_json_schema()
         prompt += "\n" + AGENT_PROMPT
         if context is not None:
             prompt += "\n这是最终轮。禁止请求工具，返回完整修订报告，requests 必须为空。"
@@ -240,7 +204,7 @@ def _build_request(
     response_format: dict[str, Any] = {"type": settings.qwen_response_format}
     if settings.qwen_response_format == "json_schema":
         response_format["json_schema"] = {
-            "name": "visual_investigation" if legacy else "single_pass",
+            "name": "agent_turn" if run.mode == "agent" else "single_pass",
             "strict": True,
             "schema": schema,
         }
@@ -349,7 +313,6 @@ async def _complete(
         content = "".join(parts)
         if content:
             run.response_sha256 = sha256(content.encode()).hexdigest()
-            capture_model_output(content)
         if started is not None:
             run.outputs.append(content)
             run.attempts[-1].update(
@@ -368,14 +331,13 @@ async def request_investigation(
     client: AsyncOpenAI | None = None,
     rule_catalog: RuleCatalog | None = None,
     run: Run | None = None,
-    legacy: bool = False,
     context: list | None = None,
-) -> Investigation | VisualInvestigation:
+) -> Investigation:
     """Select the contract before sending. Never retry or fall back on provider failure."""
     run = run or Run()
     settings = settings or get_settings()
     with stage("模型请求"):
-        request = _build_request(image, settings, rule_catalog, run, legacy, context)
+        request = _build_request(image, settings, rule_catalog, run, context)
         content = await _complete(request, settings, run, client)
     with stage(POST_MODEL_STAGE):
         used = run.attempts[-1].get("completion_tokens")
@@ -389,11 +351,7 @@ async def request_investigation(
         raw = _require_content(content)
         try:
             payload = json.loads(raw)
-            if legacy and isinstance(payload, list) and len(payload) == 1:
-                payload = payload[0]
-            contract = VisualInvestigation if legacy else Investigation
-            if run.mode == "agent":
-                return AgentTurn.model_validate(payload)
+            contract = AgentTurn if run.mode == "agent" else Investigation
             return contract.model_validate(payload)
         except (ValidationError, ValueError) as exc:
             raise InvalidModelOutputError(

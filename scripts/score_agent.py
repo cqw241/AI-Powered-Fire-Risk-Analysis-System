@@ -12,10 +12,14 @@ def score(rows):
     spec = json.loads((PROJECT_ROOT / "data/single_pass_eval.json").read_text(encoding="utf8"))
     labels = {r["scene_id"]: r for r in spec["holdout"]}
     extra = json.loads((PROJECT_ROOT / "data/agent_adjudication.json").read_text(encoding="utf8"))
-    assert len(rows) == 48 and {(r["mode"], r["scene"]) for r in rows} == {
-        (m, s) for m in "ABC" for s in labels
-    }
-    for mode in "ABC":
+    modes = sorted({r["mode"] for r in rows})
+    if (
+        not modes
+        or len(rows) != len(modes) * len(labels)
+        or {(r["mode"], r["scene"]) for r in rows} != {(m, s) for m in modes for s in labels}
+    ):
+        raise ValueError("Each mode must cover every holdout scene exactly once")
+    for mode in modes:
         group = [r for r in rows if r["mode"] == mode]
         missed = high = fp = unsupported = pending = reviews = calls = 0
         cost = 0

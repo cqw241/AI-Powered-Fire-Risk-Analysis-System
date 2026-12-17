@@ -4,35 +4,9 @@ import json
 
 import pytest
 
-from fire_safety import PROJECT_ROOT
-from fire_safety.rules import (
-    RuleDataError,
-    load_rule_catalog,
-    recommended_action,
-    resolve_issue_codes,
-    resolve_legal_associations,
-    resolve_rule_status,
-    resolve_rules,
-)
-from fire_safety.schemas import AnalysisFinding, AnalysisResult, RuleStatus
-
-
-def test_checked_in_rule_catalog_loads_and_resolves() -> None:
-    catalog = load_rule_catalog()
-
-    assert len(catalog.issue_codes) > 0
-    assert resolve_issue_codes(
-        ["PASSAGE_OBSTRUCTED", "UNKNOWN", "PASSAGE_OBSTRUCTED"], catalog
-    ) == ("PASSAGE_OBSTRUCTED",)
-
-    associations = resolve_legal_associations(["PASSAGE_OBSTRUCTED"], catalog)
-    assert len(associations) == 3
-    assert [item.relation.value for item in associations] == [
-        "conditional",
-        "conditional",
-        "conditional",
-    ]
-    assert len({item.clause_id for item in associations}) == 3
+from fire_safety.risk_packs import RuleDataError, load_risk_pack_catalog
+from fire_safety.rules import resolve_rules
+from fire_safety.schemas import RuleStatus
 
 
 @pytest.mark.parametrize(
@@ -40,61 +14,63 @@ def test_checked_in_rule_catalog_loads_and_resolves() -> None:
     ["FIRE_FACILITY_OBSCURED", "EVACUATION_SIGN_OBSCURED"],
 )
 def test_gb55037_6_5_1_is_reachable_from_obscured_issue_codes(issue_code: str) -> None:
-    catalog = load_rule_catalog()
+    catalog = load_risk_pack_catalog()
 
-    associations = resolve_legal_associations([issue_code], catalog)
+    associations = resolve_rules([issue_code], catalog).clauses
 
     association = next(item for item in associations if item.clause_id == "GB55037-6.5.1")
-    assert association.relation.value == "conditional"
-    assert association.missing_conditions
+    assert association.paths[0].relation.value == "conditional"
+    assert association.paths[0].missing_conditions
 
 
 def test_direct_bindings_sort_before_conditional_bindings(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
-    catalog = load_rule_catalog(issue_path, binding_path, clause_path)
+    _write_catalog_files(tmp_path)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    associations = resolve_legal_associations(["CODE"], catalog)
+    associations = resolve_rules(["CODE"], catalog).clauses
 
     assert [item.clause_id for item in associations] == ["T-DIRECT", "T-CONDITIONAL"]
 
 
 def test_missing_binding_keeps_finding_actionable() -> None:
-    catalog = load_rule_catalog()
+    catalog = load_risk_pack_catalog()
 
-    assert resolve_legal_associations(["UNKNOWN"], catalog) == ()
-    assert recommended_action(["UNKNOWN"], catalog).startswith("建议现场核验")
-    status, warnings = resolve_rule_status(["UNKNOWN"], catalog)
+    assert resolve_rules(["UNKNOWN"], catalog).clauses == []
+    assert resolve_rules(["UNKNOWN"], catalog).actions[0].text.startswith("建议现场核验")
+    resolution = resolve_rules(["UNKNOWN"], catalog)
+    status, warnings = resolution.status, resolution.warnings
     assert status is RuleStatus.NO_VALID_ISSUE_CODE
     assert warnings
 
     unbound_catalog = catalog.model_copy(update={"bindings": ()})
-    status, warnings = resolve_rule_status(["PASSAGE_OBSTRUCTED"], unbound_catalog)
+    resolution = resolve_rules(["PASSAGE_OBSTRUCTED"], unbound_catalog)
+    status, warnings = resolution.status, resolution.warnings
     assert status is RuleStatus.NO_BINDING
     assert warnings
 
 
 def test_unknown_clause_reference_is_rejected(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
-    payload = json.loads(binding_path.read_text())
+    _, binding_path, _ = _write_catalog_files(tmp_path)
+    payload = json.loads(binding_path.read_text(encoding="utf8"))
     payload["bindings"][0]["clause_id"] = "MISSING"
     binding_path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(RuleDataError):
-        load_rule_catalog(issue_path, binding_path, clause_path)
+        load_risk_pack_catalog(tmp_path)
 
 
 def test_clause_source_code_must_match_clause_id_prefix(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
+    _, _, clause_path = _write_catalog_files(tmp_path)
     payload = json.loads(clause_path.read_text(encoding="utf-8"))
     payload["clauses"][0]["source_code"] = "OTHER"
     clause_path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(RuleDataError):
-        load_rule_catalog(issue_path, binding_path, clause_path)
+        load_risk_pack_catalog(tmp_path)
 
 
 def test_checked_in_clauses_cite_their_own_source() -> None:
-    catalog = load_rule_catalog()
+    catalog = load_risk_pack_catalog()
 
     names: dict[str, set[str]] = {}
     for clause in catalog.clauses:
@@ -112,7 +88,7 @@ def test_checked_in_clauses_cite_their_own_source() -> None:
 
 
 def test_recommended_action_ranks_priority_by_severity_not_alphabet(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
+    issue_path, _, _ = _write_catalog_files(tmp_path)
     payload = json.loads(issue_path.read_text(encoding="utf-8"))
     payload["issue_codes"].extend(
         {
@@ -125,28 +101,28 @@ def test_recommended_action_ranks_priority_by_severity_not_alphabet(tmp_path) ->
         for code, priority in (("MED", "medium"), ("LOW", "low"))
     )
     issue_path.write_text(json.dumps(payload), encoding="utf-8")
-    catalog = load_rule_catalog(issue_path, binding_path, clause_path)
+    catalog = load_risk_pack_catalog(tmp_path)
 
     # "low" sorts before "medium" alphabetically; severity must win instead.
-    assert recommended_action(["LOW", "MED"], catalog) == "medium 动作"
-    assert recommended_action(["LOW", "MED", "CODE"], catalog) == "采取措施"
+    assert resolve_rules(["LOW", "MED"], catalog).actions[0].text == "medium 动作"
+    assert resolve_rules(["LOW", "MED", "CODE"], catalog).actions[0].text == "采取措施"
 
 
 def test_priority_orders_bindings_within_the_same_relation(tmp_path) -> None:
-    paths = _write_catalog_files(
+    _write_catalog_files(
         tmp_path,
         bindings=[_binding("T-C", 3), _binding("T-A", 1), _binding("T-B", 2)],
         clause_ids=("T-A", "T-B", "T-C"),
     )
-    catalog = load_rule_catalog(*paths)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    associations = resolve_legal_associations(["CODE"], catalog)
+    associations = resolve_rules(["CODE"], catalog).clauses
 
     assert [item.clause_id for item in associations] == ["T-A", "T-B", "T-C"]
 
 
-def test_duplicate_clauses_are_dropped_before_the_visible_cap(tmp_path) -> None:
-    paths = _write_catalog_files(
+def test_paths_group_by_clause(tmp_path) -> None:
+    _write_catalog_files(
         tmp_path,
         bindings=[
             _binding("T-A", 1),
@@ -155,23 +131,23 @@ def test_duplicate_clauses_are_dropped_before_the_visible_cap(tmp_path) -> None:
             _binding("T-C", 4),
         ],
         clause_ids=("T-A", "T-B", "T-C"),
-        max_visible=2,
     )
-    catalog = load_rule_catalog(*paths)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    associations = resolve_legal_associations(["CODE"], catalog)
+    associations = resolve_rules(["CODE"], catalog).clauses
 
-    assert [item.clause_id for item in associations] == ["T-A", "T-B"]
+    assert [item.clause_id for item in associations] == ["T-A", "T-B", "T-C"]
+    assert [len(item.paths) for item in associations] == [2, 1, 1]
 
 
 def test_unknown_issue_code_reference_is_rejected(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
+    _, binding_path, _ = _write_catalog_files(tmp_path)
     payload = json.loads(binding_path.read_text(encoding="utf-8"))
     payload["bindings"][0]["issue_code"] = "MISSING"
     binding_path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(RuleDataError):
-        load_rule_catalog(issue_path, binding_path, clause_path)
+        load_risk_pack_catalog(tmp_path)
 
 
 @pytest.mark.parametrize("target", ["issue_codes", "bindings", "clauses"])
@@ -182,19 +158,20 @@ def test_duplicate_ids_are_rejected(tmp_path, target) -> None:
     paths[target].write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(RuleDataError):
-        load_rule_catalog(paths["issue_codes"], paths["bindings"], paths["clauses"])
+        load_risk_pack_catalog(tmp_path)
 
 
 def test_repealed_clause_is_excluded_and_reported(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
+    _, _, clause_path = _write_catalog_files(tmp_path)
     payload = json.loads(clause_path.read_text(encoding="utf-8"))
     for clause in payload["clauses"]:
         clause["effective"] = clause["clause_id"] != "T-DIRECT"
     clause_path.write_text(json.dumps(payload), encoding="utf-8")
-    catalog = load_rule_catalog(issue_path, binding_path, clause_path)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    status, warnings = resolve_rule_status(["CODE"], catalog)
-    associations = resolve_legal_associations(["CODE"], catalog)
+    resolution = resolve_rules(["CODE"], catalog)
+    status, warnings = resolution.status, resolution.warnings
+    associations = resolve_rules(["CODE"], catalog).clauses
 
     assert [item.clause_id for item in associations] == ["T-CONDITIONAL"]
     assert status is RuleStatus.MATCHED
@@ -202,24 +179,25 @@ def test_repealed_clause_is_excluded_and_reported(tmp_path) -> None:
 
 
 def test_bound_code_with_every_clause_repealed_reports_no_binding(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(tmp_path)
+    _, _, clause_path = _write_catalog_files(tmp_path)
     payload = json.loads(clause_path.read_text(encoding="utf-8"))
     for clause in payload["clauses"]:
         clause["effective"] = False
     clause_path.write_text(json.dumps(payload), encoding="utf-8")
-    catalog = load_rule_catalog(issue_path, binding_path, clause_path)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    status, warnings = resolve_rule_status(["CODE"], catalog)
+    resolution = resolve_rules(["CODE"], catalog)
+    status, warnings = resolution.status, resolution.warnings
 
     # "CODE" is bound, so a code-only check would wrongly report matched;
     # every clause it reaches is repealed, so nothing can actually be shown.
-    assert resolve_legal_associations(["CODE"], catalog) == ()
+    assert resolve_rules(["CODE"], catalog).clauses == []
     assert status is RuleStatus.NO_BINDING
     assert any("失效" in warning for warning in warnings)
 
 
-def test_conflicting_bindings_survive_in_v2_but_not_in_the_summary(tmp_path) -> None:
-    issue_path, binding_path, clause_path = _write_catalog_files(
+def test_conflicting_paths_retain_conditions(tmp_path) -> None:
+    _write_catalog_files(
         tmp_path,
         bindings=[
             _binding("T-DIRECT", 1),
@@ -227,81 +205,26 @@ def test_conflicting_bindings_survive_in_v2_but_not_in_the_summary(tmp_path) -> 
         ],
         clause_ids=("T-DIRECT",),
     )
-    catalog = load_rule_catalog(issue_path, binding_path, clause_path)
+    catalog = load_risk_pack_catalog(tmp_path)
 
-    status, warnings = resolve_rule_status(["CODE"], catalog)
-    associations = resolve_legal_associations(["CODE"], catalog)
+    resolution = resolve_rules(["CODE"], catalog)
+    status, warnings = resolution.status, resolution.warnings
+    associations = resolve_rules(["CODE"], catalog).clauses
 
     [group] = resolve_rules(["CODE"], catalog).clauses
     assert [p.binding_id for p in group.paths] == ["B-T-DIRECT-2", "B-T-DIRECT-1"]
     assert [p.missing_conditions for p in group.paths] == [[], ["需确认"]]
-    assert not associations
+    assert associations == [group]
     assert status is RuleStatus.MATCHED
-    assert len(warnings) == 1 and "T-DIRECT" in warnings[0] and "完整报告" in warnings[0]
-
-
-def test_duplicate_clause_warnings_are_aggregated_for_multiple_issue_codes() -> None:
-    catalog = load_rule_catalog()
-
-    _status, warnings = resolve_rule_status(["PASSAGE_OBSTRUCTED", "EXIT_AREA_BLOCKED"], catalog)
-
-    duplicate_warnings = [
-        warning for warning in warnings if warning.startswith("多条规则绑定的条件或处罚不同")
-    ]
-    assert len(duplicate_warnings) == 1
-    assert "XFF-28" in duplicate_warnings[0]
-    assert "GB55037-7.1.5" in duplicate_warnings[0]
+    assert not warnings
 
 
 def test_status_never_claims_matched_without_clauses() -> None:
-    catalog = load_rule_catalog()
+    catalog = load_risk_pack_catalog()
 
     for definition in catalog.issue_codes:
-        status, _ = resolve_rule_status([definition.code], catalog)
-        associations = resolve_legal_associations([definition.code], catalog)
-        assert (status is RuleStatus.MATCHED) == bool(associations), definition.code
-
-
-def test_example_result_stays_in_sync_with_the_rule_catalog() -> None:
-    example_path = PROJECT_ROOT / "examples" / "analysis_result.example.json"
-    result = AnalysisResult.model_validate(json.loads(example_path.read_text(encoding="utf-8")))
-    catalog = load_rule_catalog()
-    finding = result.findings[0]
-
-    expected = resolve_legal_associations(["PASSAGE_OBSTRUCTED"], catalog)
-    assert list(finding.legal_associations) == list(expected)
-    assert finding.recommended_action == recommended_action(["PASSAGE_OBSTRUCTED"], catalog)
-
-
-def test_analysis_result_exposes_rule_status() -> None:
-    catalog = load_rule_catalog()
-    codes = ["PASSAGE_OBSTRUCTED", "BOGUS"]
-    status, warnings = resolve_rule_status(codes, catalog)
-
-    result = AnalysisResult(
-        status="completed",
-        findings=[
-            AnalysisFinding(
-                finding_id="F1",
-                title="人员通行空间被占用",
-                description="纸箱占据通行空间。",
-                risk_priority="high",
-                risk_mechanism="可能影响疏散。",
-                evidence=[{"text": "纸箱连续占据通行区域。", "bboxes": []}],
-                legal_associations=list(resolve_legal_associations(codes, catalog)),
-                limitations=[],
-                recommended_action=recommended_action(codes, catalog),
-                rule_status=status,
-                rule_warnings=list(warnings),
-            )
-        ],
-    )
-
-    finding = result.findings[0]
-    assert finding.rule_status is RuleStatus.MATCHED
-    assert "未知问题代码：BOGUS" in finding.rule_warnings
-    assert any("另有 2 条法规" in w for w in finding.rule_warnings)
-    assert len(finding.legal_associations) == 3
+        resolution = resolve_rules([definition.code], catalog)
+        assert (resolution.status is RuleStatus.MATCHED) == bool(resolution.clauses)
 
 
 def _binding(clause_id, priority, relation="conditional"):
@@ -315,7 +238,17 @@ def _binding(clause_id, priority, relation="conditional"):
     }
 
 
-def _write_catalog_files(tmp_path, bindings=None, clause_ids=None, max_visible=3):
+def _write_catalog_files(tmp_path, bindings=None, clause_ids=None):
+    tmp_path = tmp_path / "test"
+    tmp_path.mkdir()
+    (tmp_path / "manifest.json").write_text(
+        json.dumps(
+            dict(
+                schema_version="1.0", pack_id="test", version="1.0", catalog_id="test", enabled=True
+            )
+        ),
+        encoding="utf8",
+    )
     issue_path = tmp_path / "issue_codes.json"
     binding_path = tmp_path / "rule_bindings.json"
     clause_path = tmp_path / "clauses.json"
@@ -345,7 +278,6 @@ def _write_catalog_files(tmp_path, bindings=None, clause_ids=None, max_visible=3
     binding_path.write_text(
         json.dumps(
             {
-                "max_visible_clauses_per_finding": max_visible,
                 "bindings": bindings,
             }
         ),

@@ -14,7 +14,7 @@ from fire_safety.models import (
     QwenRequestError,
     request_investigation,
 )
-from fire_safety.rules import RuleCatalog
+from fire_safety.risk_packs import RuleCatalog
 from fire_safety.schemas import AgentTurn, ToolResult
 from fire_safety.settings import Settings
 

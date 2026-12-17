@@ -7,9 +7,8 @@ from hashlib import sha256
 
 from fire_safety import PROJECT_ROOT
 from fire_safety.events import Run
-from fire_safety.models import request_investigation
-from fire_safety.pipeline import analyze_v2
-from fire_safety.rules import get_rule_catalog
+from fire_safety.pipeline import analyze
+from fire_safety.risk_packs import load_risk_pack_catalog
 from fire_safety.settings import get_settings
 
 
@@ -35,7 +34,7 @@ async def evaluate(modes, dev, boundary):
             )
         }
     )
-    catalog = get_rule_catalog()
+    catalog = load_risk_pack_catalog()
     assert sha256(catalog.model_dump_json().encode()).hexdigest() == spec["snapshot_sha256"]
     files = {
         sha256(p.read_bytes()).hexdigest(): p
@@ -62,20 +61,14 @@ async def evaluate(modes, dev, boundary):
                     "action=review。最终轮如不能判断位置关系，请请求从正上方补拍。"
                 )
 
-            async def legacy(image, *, settings):
-                return await request_investigation(
-                    image, settings=settings, run=run, legacy=True, rule_catalog=catalog
-                )
-
             config = settings.model_copy(
                 update={"analysis_mode": "agent" if mode == "C" else "single_pass"}
             )
-            result = await analyze_v2(
+            result = await analyze(
                 path,
                 settings=config,
                 run=run,
                 rule_catalog=catalog,
-                qwen_analyzer=legacy if mode == "A" else None,
             )
             if mode == "B" and run.attempts:
                 assert (
@@ -125,7 +118,7 @@ async def evaluate(modes, dev, boundary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--online", action="store_true", required=True)
-    parser.add_argument("--modes", choices=["AB", "C", "ABC"], default="ABC")
+    parser.add_argument("--modes", choices=["B", "C", "BC"], default="BC")
     parser.add_argument("--dev", action="store_true")
     parser.add_argument("--boundary", action="store_true")
     args = parser.parse_args()

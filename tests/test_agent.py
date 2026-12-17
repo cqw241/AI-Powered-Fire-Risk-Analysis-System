@@ -9,7 +9,7 @@ from fire_safety import PROJECT_ROOT, models
 from fire_safety.events import Run
 from fire_safety.image import bbox_to_pixels
 from fire_safety.investigation import map_box
-from fire_safety.pipeline import analyze_v2, to_v1
+from fire_safety.pipeline import analyze
 from fire_safety.schemas import AgentTurn
 from fire_safety.settings import Settings
 from fire_safety.ui import render_result_html
@@ -54,7 +54,7 @@ def exercise(monkeypatch, *answers, used=100, config=None):
     stub = Stream(answers, used)
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kw: FakeClient(stub))
     run = Run()
-    result = asyncio.run(analyze_v2(prepared_image(), run=run, settings=config or settings()))
+    result = asyncio.run(analyze(prepared_image(), run=run, settings=config or settings()))
     assert sum(event.type == "terminal" for event in run.events) == 1
     assert len(stub.calls) == len(run.attempts) <= 2
     return result, run, stub.calls
@@ -87,7 +87,6 @@ def test_review_with_two_crops_and_lookup(turn, monkeypatch):
     assert sum(part["type"] == "image_url" for part in content) == 3
     assert result.findings[0].evidence[1].bboxes == [[300, 100, 900, 900]]
     assert "crop-1" in render_result_html(result)
-    assert to_v1(result).findings[0].evidence[1].bboxes == [[300, 100, 900, 900]]
     assert run.attempts[0]["attempt_id"] != run.attempts[1]["attempt_id"]
     assert "base64" not in json.dumps(run.audit())
 
@@ -177,7 +176,7 @@ def test_cancel_second_request(monkeypatch, turn):
     run = Run()
 
     async def main():
-        task = asyncio.create_task(analyze_v2(prepared_image(), settings=settings(), run=run))
+        task = asyncio.create_task(analyze(prepared_image(), settings=settings(), run=run))
         async with asyncio.timeout(3):
             while len(stub.calls) < 2:
                 await asyncio.sleep(0.01)

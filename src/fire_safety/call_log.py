@@ -13,7 +13,7 @@ from fire_safety.settings import Settings
 from fire_safety.timing import TimingReport
 
 _WRITE_LOCK = Lock()
-_METHOD_NAMES = {
+METHOD_NAMES = {
     "llamacpp": "Llama.cpp",
     "dashscope": "阿里云百炼",
     "vllm": "vLLM",
@@ -26,15 +26,15 @@ _STAGE_FIELDS = {
 
 
 def build_call_record(
-    *, status: str, timing: TimingReport, settings: Settings, run: Run | None = None
+    *, status: str, timing: TimingReport, settings: Settings, run: Run
 ) -> dict[str, Any]:
     """Build one stable, flat record suitable for JSONL and tabular analysis."""
 
     record: dict[str, Any] = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "timestamp": datetime.now().astimezone().isoformat(timespec="milliseconds"),
         "status": status,
-        "invocation_method": _METHOD_NAMES[settings.qwen_provider],
+        "invocation_method": METHOD_NAMES[settings.qwen_provider],
         "model_name": settings.qwen_model,
         "total_seconds": round(timing.total_seconds, 6),
         "image_preprocessing_seconds": None,
@@ -54,23 +54,21 @@ def build_call_record(
             record[f"{item.name}_seconds"] = _parse_seconds(item.value)
         elif item.name in {"prompt_tokens", "completion_tokens", "reasoning_tokens"}:
             record[item.name] = (record[item.name] or 0) + item.value
-    if run:
-        record.update(run.audit())
-        record.update(
-            schema_version="2.0",
-            provider=settings.qwen_provider,
-            response_format=settings.qwen_response_format,
-            temperature=settings.qwen_temperature,
-            reasoning_effort=settings.qwen_reasoning_effort,
-            max_tokens=settings.qwen_max_tokens,
-            max_pixels=settings.qwen_max_pixels,
-            timeout_seconds=settings.qwen_timeout_seconds,
-        )
+    record.update(run.audit())
+    record.update(
+        provider=settings.qwen_provider,
+        response_format=settings.qwen_response_format,
+        temperature=settings.qwen_temperature,
+        reasoning_effort=settings.qwen_reasoning_effort,
+        max_tokens=settings.qwen_max_tokens,
+        max_pixels=settings.qwen_max_pixels,
+        timeout_seconds=settings.qwen_timeout_seconds,
+    )
     return record
 
 
 def append_call_record(
-    *, status: str, timing: TimingReport, settings: Settings, run: Run | None = None
+    *, status: str, timing: TimingReport, settings: Settings, run: Run
 ) -> dict[str, Any]:
     """Append one complete call record and return the serialized payload."""
 

@@ -1,4 +1,4 @@
-"""Resolve each enabled binding once. Only the v1 projection has a display limit."""
+"""Resolve each enabled binding once. Keep all paths for each clause."""
 
 from __future__ import annotations
 
@@ -7,20 +7,13 @@ from collections.abc import Sequence
 from fire_safety.risk_packs import (
     Clause,
     IssueCodeDefinition,
-    PenaltyBinding,
-    RuleBinding,
     RuleCatalog,
-    RuleDataError,
-    get_rule_catalog,
-    load_rule_catalog,
 )
 from fire_safety.schemas import (
     ClauseCitation,
     ClauseGroup,
     DecisionPath,
-    LegalAssociation,
     LegalRelation,
-    PenaltyAssociation,
     PenaltyPath,
     RecommendedAction,
     RiskPriority,
@@ -30,13 +23,6 @@ from fire_safety.schemas import (
 
 _PRIORITY_RANK = {RiskPriority.HIGH: 0, RiskPriority.MEDIUM: 1, RiskPriority.LOW: 2}
 _FALLBACK = "建议现场核验该现象，并优先消除图片中可见的火灾诱因、通行障碍或消防设施使用障碍。"
-
-
-def resolve_issue_codes(
-    suggested_issue_codes: Sequence[str], catalog: RuleCatalog
-) -> tuple[str, ...]:
-    allowed = {item.code for item in catalog.issue_codes}
-    return tuple(dict.fromkeys(code for code in suggested_issue_codes if code in allowed))
 
 
 def _actions(definitions: Sequence[IssueCodeDefinition]) -> list[RecommendedAction]:
@@ -132,80 +118,3 @@ def resolve_rules(
         status=status,
         warnings=list(dict.fromkeys(warnings)),
     )
-
-
-def _legacy_association(group: ClauseGroup, path: DecisionPath) -> LegalAssociation:
-    return LegalAssociation(
-        **_citation(group),
-        relation=path.relation,
-        missing_conditions=path.missing_conditions,
-        penalties=[
-            PenaltyAssociation(**_citation(p), missing_conditions=p.missing_conditions)
-            for p in path.penalties
-        ],
-    )
-
-
-def project_v1(
-    resolution: RuleResolution, limit: int = 3
-) -> tuple[list[LegalAssociation], list[str]]:
-    """Never attach one path's penalties to a different path's conditions."""
-    results: list[LegalAssociation] = []
-    warnings = list(resolution.warnings)
-    conflicts = []
-    for group in resolution.clauses:
-        first = _legacy_association(group, group.paths[0])
-        if any(_legacy_association(group, p) != first for p in group.paths[1:]):
-            conflicts.append(group.clause_id)
-            continue
-        results.append(first)
-    if conflicts:
-        warnings.append(
-            "多条规则绑定的条件或处罚不同，摘要已省略以下条款，请查看完整报告："
-            + "、".join(conflicts)
-        )
-    if limit < 1:
-        raise ValueError("v1 limit must be positive")
-    limit = min(limit, 3)
-    if len(results) > limit:
-        warnings.append(f"摘要另有 {len(results) - limit} 条法规未展示，请查看完整报告。")
-    return results[:limit], warnings
-
-
-def resolve_legal_associations(
-    issue_codes: Sequence[str], catalog: RuleCatalog
-) -> tuple[LegalAssociation, ...]:
-    associations, _ = project_v1(
-        resolve_rules(issue_codes, catalog), catalog.max_visible_clauses_per_finding
-    )
-    return tuple(associations)
-
-
-def resolve_rule_status(
-    suggested_issue_codes: Sequence[str], catalog: RuleCatalog
-) -> tuple[RuleStatus, tuple[str, ...]]:
-    resolution = resolve_rules(suggested_issue_codes, catalog)
-    _, warnings = project_v1(resolution, catalog.max_visible_clauses_per_finding)
-    return resolution.status, tuple(warnings)
-
-
-def recommended_action(issue_codes: Sequence[str], catalog: RuleCatalog) -> str:
-    return resolve_rules(issue_codes, catalog).actions[0].text
-
-
-__all__ = [
-    "Clause",
-    "IssueCodeDefinition",
-    "PenaltyBinding",
-    "RuleBinding",
-    "RuleCatalog",
-    "RuleDataError",
-    "get_rule_catalog",
-    "load_rule_catalog",
-    "project_v1",
-    "resolve_rules",
-    "recommended_action",
-    "resolve_issue_codes",
-    "resolve_legal_associations",
-    "resolve_rule_status",
-]

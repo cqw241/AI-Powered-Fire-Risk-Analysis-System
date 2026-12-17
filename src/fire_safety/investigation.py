@@ -4,21 +4,21 @@ from collections import Counter
 
 from fire_safety.events import Run
 from fire_safety.image import InvalidBoundingBox, validate_bbox_1000
-from fire_safety.rules import RuleCatalog, resolve_rules
+from fire_safety.risk_packs import RuleCatalog
+from fire_safety.rules import resolve_rules
 from fire_safety.schemas import (
-    AnalysisFindingV2,
+    AnalysisFinding,
     CandidateRef,
     CheckedEvidence,
     CodeCandidate,
     Investigation,
     Observation,
     ObservedRegion,
-    VisualRegion,
 )
 from fire_safety.vocabulary import PREREQUISITES
 
 
-def valid_regions(regions: list[ObservedRegion] | list[VisualRegion]) -> dict[str, list[int]]:
+def valid_regions(regions: list[ObservedRegion]) -> dict[str, list[int]]:
     counts = Counter(item.region_id for item in regions)
     valid = {}
     for item in regions:
@@ -129,9 +129,7 @@ class VisualCleanupError(ValueError):
     pass
 
 
-def check_findings(
-    visual: Investigation, catalog: RuleCatalog, run: Run
-) -> list[AnalysisFindingV2]:
+def check_findings(visual: Investigation, catalog: RuleCatalog, run: Run) -> list[AnalysisFinding]:
     """Check each code only against evidence belonging to the same finding."""
     ids = [e.evidence_id for f in visual.findings for e in f.evidence]
     if len(set(ids)) != len(ids):
@@ -154,11 +152,10 @@ def check_findings(
         if candidates and not supported:
             rules.warnings = ["候选代码均未通过证据检查，未关联法规。"]
         results.append(
-            AnalysisFindingV2(
+            AnalysisFinding(
                 **finding.model_dump(exclude={"evidence", "candidates"}),
                 evidence=list(evidence.values()),
                 candidates=candidates,
-                code_source="evidence_checked",
                 rules=rules,
             )
         )

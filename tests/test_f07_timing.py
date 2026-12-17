@@ -8,7 +8,6 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
-from conftest import VALID_VISUAL_OUTPUT
 from PIL import Image
 from test_f03_qwen import (
     FakeClient,
@@ -19,12 +18,10 @@ from test_f03_qwen import (
 
 import fire_safety.ui as ui
 from fire_safety.call_log import build_call_record
+from fire_safety.events import Run
 from fire_safety.image import PreparedImage, prepare_image
-from fire_safety.model_output import capture_model_output, captured_model_output, capturing
-from fire_safety.pipeline import analyze, analyze_v2
-from fire_safety.qwen import InvalidModelOutputError, analyze_image
-from fire_safety.rules import load_rule_catalog
-from fire_safety.schemas import AnalysisResult, AnalysisStatus, VisualInvestigation
+from fire_safety.models import InvalidModelOutputError, request_investigation
+from fire_safety.schemas import AnalysisResult, AnalysisStatus
 from fire_safety.settings import Settings
 from fire_safety.timing import (
     POST_MODEL_STAGE,
@@ -51,10 +48,6 @@ def prepared_image() -> PreparedImage:
 
 def stage_names(recorder: TimingRecorder) -> list[str]:
     return [item.name for item in recorder.stages]
-
-
-async def fake_qwen(image: PreparedImage, *, settings: Settings | None = None) -> object:
-    return VisualInvestigation.model_validate(VALID_VISUAL_OUTPUT)
 
 
 async def stub_analyze(prepared: object, *, settings=None, run=None) -> AnalysisResult:
@@ -171,41 +164,9 @@ def test_call_record_names_each_invocation_method(provider: str, method: str) ->
     report = TimingReport(total_seconds=1.0, stages=())
     settings = Settings(qwen_provider=provider, _env_file=None)
 
-    record = build_call_record(status="completed", timing=report, settings=settings)
+    record = build_call_record(status="completed", timing=report, settings=settings, run=Run())
 
     assert record["invocation_method"] == method
-
-
-def test_pipeline_keeps_post_model_work_in_one_stage() -> None:
-    """Parsing, cleanup, and rule resolution are one segment, not three rows."""
-
-    async def parsing_qwen(image: PreparedImage, *, settings: Settings | None = None) -> object:
-        with stage(POST_MODEL_STAGE):
-            pass
-        return VisualInvestigation.model_validate(VALID_VISUAL_OUTPUT)
-
-    recorder = TimingRecorder()
-    with recording(recorder):
-        result = asyncio.run(
-            analyze(
-                prepared_image(),
-                qwen_analyzer=parsing_qwen,
-                rule_catalog=load_rule_catalog(),
-            )
-        )
-
-    assert result.status is AnalysisStatus.COMPLETED
-    assert stage_names(recorder) == [POST_MODEL_STAGE]
-    # 已准备的图片不再重复计时：图片预处理属于调用方。
-    assert "图片预处理" not in stage_names(recorder)
-
-
-def test_pipeline_records_preparation_for_raw_bytes() -> None:
-    recorder = TimingRecorder()
-    with recording(recorder):
-        asyncio.run(analyze(png_bytes(), qwen_analyzer=fake_qwen, rule_catalog=load_rule_catalog()))
-
-    assert "图片预处理" in stage_names(recorder)
 
 
 def test_qwen_reports_setup_and_request_as_one_stage() -> None:
@@ -216,7 +177,7 @@ def test_qwen_reports_setup_and_request_as_one_stage() -> None:
     recorder = TimingRecorder()
     with recording(recorder):
         asyncio.run(
-            analyze_image(
+            request_investigation(
                 prepared_image(),
                 settings=configured_settings(),
                 client=FakeClient(completions),  # type: ignore[arg-type]
@@ -239,7 +200,7 @@ def test_qwen_records_usage_and_first_token_latency() -> None:
     recorder = TimingRecorder()
     with recording(recorder):
         asyncio.run(
-            analyze_image(
+            request_investigation(
                 prepared_image(),
                 settings=configured_settings(),
                 client=FakeClient(FakeCompletions(usage=usage)),  # type: ignore[arg-type]
@@ -264,7 +225,7 @@ def test_qwen_records_no_token_notes_without_usage() -> None:
     recorder = TimingRecorder()
     with recording(recorder):
         asyncio.run(
-            analyze_image(
+            request_investigation(
                 prepared_image(),
                 settings=configured_settings(),
                 client=FakeClient(FakeCompletions()),  # type: ignore[arg-type]
@@ -280,46 +241,18 @@ def test_notes_are_noops_without_a_recorder() -> None:
     assert active_recorder() is None
 
 
-def test_qwen_captures_the_raw_response_text() -> None:
-    """原文在解析之前就被捕获，界面才能显示模型到底返回了什么。"""
-
-    async def run() -> str | None:
-        with capturing():
-            await analyze_image(
+def test_invalid_response_keeps_raw_text():
+    run = Run()
+    with pytest.raises(InvalidModelOutputError):
+        asyncio.run(
+            request_investigation(
                 prepared_image(),
-                configured_settings(),
-                FakeClient(FakeCompletions()),  # type: ignore[arg-type]
+                settings=configured_settings(),
+                client=FakeClient(FakeCompletions(content="not json")),
+                run=run,
             )
-            return captured_model_output()
-
-    assert asyncio.run(run()) == valid_response_json()
-
-
-def test_qwen_captures_the_raw_text_of_an_unusable_response() -> None:
-    """解析失败时原文恰恰是最需要保留的证据。"""
-
-    async def run() -> str | None:
-        with capturing():
-            with pytest.raises(InvalidModelOutputError):
-                await analyze_image(
-                    prepared_image(),
-                    configured_settings(),
-                    FakeClient(FakeCompletions(content="not json")),  # type: ignore[arg-type]
-                )
-            return captured_model_output()
-
-    assert asyncio.run(run()) == "not json"
-
-
-def test_capturing_starts_from_an_empty_slot() -> None:
-    """上一次点击的原文不能替没有输出的这一次顶包。"""
-
-    async def run() -> str | None:
-        capture_model_output("上一次的输出")
-        with capturing():
-            return captured_model_output()
-
-    assert asyncio.run(run()) is None
+        )
+    assert run.outputs == ["not json"]
 
 
 def test_render_timing_html_lists_one_row_per_stage() -> None:
@@ -372,7 +305,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     image_path = tmp_path / "scene.png"
     call_log_path = tmp_path / "model_calls.jsonl"
     image_path.write_bytes(png_bytes())
-    monkeypatch.setattr(ui, "analyze_v2", stub_analyze)
+    monkeypatch.setattr(ui, "analyze", stub_analyze)
     settings = Settings(
         qwen_model="Qwen3.8-27B",
         qwen_provider="llamacpp",
@@ -441,17 +374,9 @@ def test_analysis_event_shows_the_raw_model_output(tmp_path, monkeypatch) -> Non
     image_path = tmp_path / "scene.png"
     image_path.write_bytes(png_bytes())
 
-    async def stubbed_analyze(image, *, settings=None, run=None):
-        async def qwen_client(prepared, *, settings=None):
-            return await analyze_image(
-                prepared,
-                settings=settings,
-                client=FakeClient(FakeCompletions()),  # type: ignore[arg-type]
-            )
-
-        return await analyze_v2(image, qwen_analyzer=qwen_client, settings=settings, run=run)
-
-    monkeypatch.setattr(ui, "analyze_v2", stubbed_analyze)
+    monkeypatch.setattr(
+        "fire_safety.models.AsyncOpenAI", lambda **kw: FakeClient(FakeCompletions())
+    )
     settings = Settings(
         qwen_base_url="https://qwen.example/v1",
         qwen_api_key="test-key",
