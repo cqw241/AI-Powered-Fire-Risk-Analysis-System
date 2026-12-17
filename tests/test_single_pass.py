@@ -80,8 +80,9 @@ def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visua
         assert ("max_pixels" in picture) == (provider == "dashscope")
         assert ("mm_processor_kwargs" in request["extra_body"]) == (provider == "vllm")
         prompt = request["messages"][0]["content"]
-        assert definition in prompt
-        assert run.prompt_sha256 == sha256(prompt.encode()).hexdigest()
+        reference = request["messages"][1]["content"][-1]["text"]
+        assert definition not in prompt and definition in reference
+        assert run.prompt_sha256 == sha256((prompt + "\n" + reference).encode()).hexdigest()
         assert report.snapshot_id == run.snapshot_id
         assert run.snapshot_id.endswith(sha256(catalog.model_dump_json().encode()).hexdigest())
         assert definition in [a.text for a in report.findings[0].rules.actions]
@@ -117,8 +118,8 @@ def test_examples_and_per_code_support(visual):
         {"region_ids": []},
         {"scope": "scene"},
         {"view_id": "other"},
-        {"certainty": "uncertain"},
-        {"certainty": "contradicted"},
+        {"role": "unknown"},
+        {"role": "counterevidence"},
     ],
 )
 def test_hydrant_requires_its_own_valid_evidence(visual, change):
@@ -161,7 +162,7 @@ def test_bad_geometry_keeps_text_and_good_boxes_scene_needs_no_box(visual, bbox)
 def test_missing_and_ambiguous_ids(visual):
     f = visual["findings"][0]
     f["candidates"][0]["evidence_ids"] = ["missing"]
-    assert local(visual).findings[0].candidates[0].status == "pending"
+    assert local(visual).findings[0].candidates[0].status == "invalid"
     f["evidence"][1]["evidence_id"] = "E1"
     assert local(visual).status == "invalid_model_output"
 
@@ -184,9 +185,10 @@ def test_readability(visual, coverage, status):
 
 def test_partial_image_needs_an_observed_fact(visual):
     visual.update(coverage="partial")
-    assert local(visual).status == "completed"
+    result = local(visual)
+    assert result.status == "completed" and not result.retake
     for item in visual["findings"][0]["evidence"]:
-        item["certainty"] = "uncertain"
+        item["role"] = "unknown"
     report = local(visual)
     assert report.status == "needs_evidence" and report.findings[0].status == "pending"
 
@@ -383,12 +385,13 @@ def test_supplementary_codes_require_positive_evidence(visual, pair):
     code = pair["issue_code"]
     f["candidates"] = [{"issue_code": code, "evidence_ids": ["E1"]}]
     e = f["evidence"][0]
+    f["evidence"] = [e]
     e.update(text=pair["positive"])
     yes = local(visual).findings[0]
     assert yes.candidates[0].status == "eligible" and yes.rules.clauses
-    e.update(text=pair["negative"], certainty="uncertain")
+    e.update(text=pair["negative"], role="unknown")
     no = local(visual).findings[0]
-    assert no.candidates[0].status == "pending" and not no.rules.clauses
+    assert no.status == "pending" and not no.rules.clauses
 
 
 def test_corrupted_injected_catalog_does_not_send(monkeypatch):
@@ -408,48 +411,80 @@ def test_corrupted_injected_catalog_does_not_send(monkeypatch):
     assert result.status == "failed" and result.failure.stage == "rules"
 
 
-@pytest.mark.parametrize("refs", [[], ["E1", "E1"], ["unknown"], ["E1"], ["E1", "E2"]])
-def test_incomplete_or_conflicting_references_cannot_publish_risk(visual, refs):
+@pytest.mark.parametrize("refs", [[], ["E1", "E1"], ["missing"], ["E2"], ["E1", "E3"]])
+def test_invalid_code_reference_cannot_erase_a_risk_or_authorize_a_penalty(visual, refs):
     f = visual["findings"][0]
     f["candidates"] = [dict(issue_code="HYDRANT_OBSTRUCTED", evidence_ids=refs)]
-    f["evidence"][1].update(text="箱门可以完全打开", certainty="contradicted")
+    f["evidence"][1].update(text="箱门可以完全打开", role="counterevidence")
     result = local(visual)
     [finding] = result.findings
-    assert result.status == "needs_evidence" and result.retake
-    assert finding.status == "pending" and finding.risk_priority is None
-    assert finding.rules.status == "not_evaluated" and not finding.rules.actions
+    assert result.status == "completed" and not result.retake
+    assert finding.status == "risk" and finding.risk_evidence_ids == {"E1"}
+    assert finding.candidates[0].status == "invalid"
     assert not finding.rules.clauses and not finding.rules.suggested_issue_codes
-    body = ui.render_result_html(result)
-    assert "风险 0 项" in body and "箱门可以完全打开" in body
-    assert "整改建议" not in body and "高风险" not in body
+    assert [a.action_id for a in finding.rules.actions] == ["fallback"]
 
 
-def test_only_counterevidence_is_retained_without_retake_or_penalty(visual):
+@pytest.mark.parametrize("verdict", ["risk", "excluded"])
+def test_untraceable_conclusion_keeps_original_verdict_for_review(visual, verdict):
     f = visual["findings"][0]
-    f["candidates"] = [f["candidates"][1]]
-    f["evidence"][1].update(text="消火栓前无遮挡，可以正常取用。", certainty="contradicted")
+    f.update(verdict=verdict, risk_priority="high" if verdict == "risk" else None)
+    visual["regions"] = []
     result = local(visual)
     [finding] = result.findings
-    assert result.status == "no_findings" and not result.retake
-    assert finding.status == "excluded" and not finding.risk_evidence_ids
-    assert not finding.rules.actions and not finding.rules.clauses
+    assert result.status == "needs_evidence" and not result.retake
+    assert finding.verdict == verdict and finding.status == "pending"
+    assert finding.validation_error and finding.risk_priority is None
+    assert finding.rules.status == "not_evaluated" and not finding.rules.actions
+    assert not finding.rules.clauses and not finding.risk_evidence_ids
     body = ui.render_result_html(result)
-    assert "已排除 1 项" in body and "反证" in body and "高风险" not in body
+    assert finding.validation_error in body and "高风险" not in body
+
+
+@pytest.mark.parametrize("coded", [True, False])
+@pytest.mark.parametrize(
+    "verdict,status",
+    [("risk", "completed"), ("pending", "needs_evidence"), ("excluded", "no_findings")],
+)
+def test_model_weighs_the_same_mixed_evidence(visual, coded, verdict, status):
+    f = visual["findings"][0]
+    f.update(
+        verdict=verdict,
+        rationale="局部通行空间仍可见，结合堆物占道范围判断。<核查>",
+        risk_priority="medium" if verdict == "risk" else None,
+        candidates=f["candidates"][:1] if coded else [],
+    )
+    f["evidence"][1].update(text="另一侧仍可通行。", role="counterevidence")
+    result = local(visual)
+    [finding] = result.findings
+    assert finding.verdict == finding.status == verdict and not finding.validation_error
+    assert result.status == status and not result.retake
+    assert bool(finding.rules.clauses) == (coded and verdict == "risk")
+    assert bool(finding.rules.actions) == (verdict == "risk")
+    assert finding.risk_evidence_ids == ({"E1"} if verdict == "risk" else set())
+    body = ui.render_result_html(result)
+    assert "相反线索" in body and "未知条件" in body and "&lt;核查&gt;" in body
+    if verdict != "risk":
+        assert finding.rules.status == "not_evaluated" and "整改建议" not in body
+        if coded:
+            assert finding.candidates[0].status == "not_evaluated"
 
 
 def test_mixed_report_limits_counts_annotations_and_rules_to_supported_items(visual, monkeypatch):
     from copy import deepcopy
 
     risk = visual["findings"][0]
-    risk["evidence"][1]["certainty"] = "uncertain"
-    for i, certainty in [(2, "uncertain"), (3, "contradicted")]:
+    risk["evidence"][1]["role"] = "unknown"
+    risk["candidates"] = risk["candidates"][:1]
+    for i, verdict in [(2, "pending"), (3, "excluded")]:
         item = deepcopy(risk)
-        item.update(finding_id=f"F{i}", candidates=[])
+        item.update(finding_id=f"F{i}", candidates=[], verdict=verdict, risk_priority=None)
         for e in item["evidence"]:
-            e.update(evidence_id=f"{i}-{e['evidence_id']}", certainty=certainty)
+            e.update(evidence_id=f"{i}-{e['evidence_id']}")
         visual["findings"].append(item)
+    visual["retake"] = ["补拍箱门下沿。"]
     result = local(visual)
-    assert result.status == "completed" and result.retake
+    assert result.status == "completed" and result.retake == visual["retake"]
     assert [f.status for f in result.findings] == ["risk", "pending", "excluded"]
     assert "风险 1 项 · 待核实 1 项 · 已排除 1 项" in ui.render_result_html(result)
     assert result.findings[0].rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
@@ -460,22 +495,14 @@ def test_mixed_report_limits_counts_annotations_and_rules_to_supported_items(vis
     jsonschema.validate(result.to_payload(), read("schemas/analysis_result.schema.json"))
 
 
-def test_counterevidence_has_a_local_scope(visual):
-    f = visual["findings"][0]
-    f["evidence"][1].update(text="箱门可正常开启。", certainty="contradicted")
-    [finding] = local(visual).findings
-    assert [c.status for c in finding.candidates] == ["eligible", "excluded"]
-    assert finding.rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
-    assert finding.risk_evidence_ids == {"E1"}
-
-
 def test_candidate_cannot_borrow_another_findings_observation(visual):
     from copy import deepcopy
 
     first = visual["findings"][0]
     second = deepcopy(first)
-    second.update(finding_id="F2", evidence=[dict(first["evidence"][0], evidence_id="E3")])
+    second.update(finding_id="F2", evidence=[dict(first["evidence"][0], evidence_id="E4")])
     visual["findings"].append(second)
     first, second = local(visual).findings
-    assert first.status == "risk" and second.status == "pending"
-    assert not second.rules.clauses
+    assert first.status == second.status == "risk"
+    assert all(c.status == "invalid" for c in second.candidates)
+    assert second.risk_evidence_ids == {"E4"} and not second.rules.clauses

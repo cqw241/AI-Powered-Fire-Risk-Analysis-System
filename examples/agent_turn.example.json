@@ -5,7 +5,6 @@
   "regions": [
     {
       "region_id": "R1",
-      "label": "堆放纸箱",
       "bbox_1000": [
         200,
         420,
@@ -15,7 +14,6 @@
     },
     {
       "region_id": "R2",
-      "label": "消火栓",
       "bbox_1000": [
         410,
         210,
@@ -27,28 +25,48 @@
   "findings": [
     {
       "finding_id": "F1",
-      "title": "走廊堆物占道，消火栓开启空间待核实",
-      "risk_priority": "high",
-      "risk_mechanism": "人员通过和开启消火栓箱门可能受到影响。",
-      "limitations": [
-        "需要核实走廊的法定用途。"
-      ],
+      "title": "走廊堆物占道",
       "evidence": [
         {
           "evidence_id": "E1",
           "view_id": "original",
-          "text": "堆放的纸箱占据走廊一侧。",
-          "certainty": "observed",
+          "text": "纸箱堆占据走廊大半宽度，行人仅能从一侧绕行。",
+          "role": "basis",
           "scope": "region",
           "region_ids": [
             "R1"
           ]
         },
         {
+          "evidence_id": "E3",
+          "view_id": "original",
+          "text": "走廊是否属于法定疏散通道仍需现场确认。",
+          "role": "unknown",
+          "scope": "scene",
+          "region_ids": []
+        }
+      ],
+      "verdict": "risk",
+      "rationale": "纸箱已挤占行人通行空间，影响撤离。走廊法定用途仍需确认。",
+      "risk_priority": "high",
+      "candidates": [
+        {
+          "issue_code": "PASSAGE_OBSTRUCTED",
+          "evidence_ids": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    {
+      "finding_id": "F2",
+      "title": "消火栓箱门能否开启",
+      "evidence": [
+        {
           "evidence_id": "E2",
           "view_id": "original",
-          "text": "纸箱靠近消火栓箱门，尚看不清箱门底部的开启空间。",
-          "certainty": "uncertain",
+          "text": "纸箱靠近箱门，底部间隙看不清。",
+          "role": "unknown",
           "scope": "region",
           "region_ids": [
             "R1",
@@ -56,33 +74,23 @@
           ]
         }
       ],
-      "candidates": [
-        {
-          "issue_code": "PASSAGE_OBSTRUCTED",
-          "evidence_ids": [
-            "E1"
-          ]
-        },
-        {
-          "issue_code": "HYDRANT_OBSTRUCTED",
-          "evidence_ids": [
-            "E2"
-          ]
-        }
-      ]
+      "verdict": "pending",
+      "rationale": "原图无法分辨纸箱是否挡住箱门的开启路径。",
+      "risk_priority": null,
+      "candidates": []
     }
   ],
   "action": "review",
   "requests": [
     {
       "tool": "crop_image",
+      "question": "箱门底部是否仍有开启空间？",
       "bbox_1000": [
         300,
         100,
         900,
         900
-      ],
-      "question": "箱门底部是否仍有开启空间？"
+      ]
     }
   ]
 }

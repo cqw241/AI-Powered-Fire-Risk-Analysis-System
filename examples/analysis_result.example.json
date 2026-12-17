@@ -1,5 +1,5 @@
 {
-  "schema_version": "3.0",
+  "schema_version": "4.0",
   "mode": "single_pass",
   "tools": [],
   "snapshot_id": "cn-mainland-electrical-v1+cn-mainland-fire-v1.2+cn-mainland-penalties-v1@sha256:0ca1cd588046957203f49664406954035db7d48c2121ea699e99b7537953729b",
@@ -23,18 +23,16 @@
     {
       "status": "risk",
       "finding_id": "F1",
-      "title": "走廊堆物遮挡消火栓",
+      "title": "走廊纸箱堆妨碍通行和消防设施取用",
       "risk_priority": "high",
-      "risk_mechanism": "人员通过和开启消火栓箱门可能受到影响。",
-      "limitations": [
-        "需要核实走廊的法定用途。"
-      ],
+      "verdict": "risk",
+      "rationale": "纸箱压缩了通行空间并挡住消火栓箱门，可能延误人员撤离和取用水带。走廊法定用途影响条款适用，现场受阻已可见。",
       "evidence": [
         {
           "evidence_id": "E1",
           "view_id": "original",
-          "text": "堆放的纸箱占据走廊一侧。",
-          "certainty": "observed",
+          "text": "纸箱堆占据走廊大半宽度，行人仅能从一侧绕行。",
+          "role": "basis",
           "scope": "region",
           "region_ids": [
             "R1"
@@ -53,8 +51,8 @@
         {
           "evidence_id": "E2",
           "view_id": "original",
-          "text": "堆放的纸箱挡住消火栓箱门下半部。",
-          "certainty": "observed",
+          "text": "同一堆纸箱紧贴消火栓箱门下半部，挡住向外开启的路径。",
+          "role": "basis",
           "scope": "region",
           "region_ids": [
             "R1",
@@ -76,6 +74,17 @@
           ],
           "location_status": "located",
           "diagnostics": []
+        },
+        {
+          "evidence_id": "E3",
+          "view_id": "original",
+          "text": "走廊是否属于法定疏散通道仍需现场确认。",
+          "role": "unknown",
+          "scope": "scene",
+          "region_ids": [],
+          "bboxes": [],
+          "location_status": "scene",
+          "diagnostics": []
         }
       ],
       "candidates": [
@@ -85,7 +94,7 @@
             "E1"
           ],
           "status": "eligible",
-          "reason": "引用完整，所引观察均标为支持"
+          "reason": "代码在目录内，依据引用有效"
         },
         {
           "issue_code": "HYDRANT_OBSTRUCTED",
@@ -93,7 +102,7 @@
             "E2"
           ],
           "status": "eligible",
-          "reason": "引用完整，所引观察均标为支持"
+          "reason": "代码在目录内，依据引用有效"
         }
       ],
       "rules": {

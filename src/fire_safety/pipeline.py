@@ -133,17 +133,16 @@ async def _investigate(
         run.emit("checking_evidence")
         coverage, retake = visual.coverage, list(visual.retake)
         findings = [] if coverage == "unreadable" else check_findings(visual, catalog, run)
-        pending = [f for f in findings if f.status == FindingStatus.PENDING]
-        if not retake:
-            retake.extend(f"请补拍以核实「{item.title}」的可见依据。" for item in pending)
-        if coverage != "sufficient" and not retake:
+        has_risk = any(f.status == FindingStatus.RISK for f in findings)
+        pending = any(f.status == FindingStatus.PENDING for f in findings)
+        if coverage != "sufficient" and not (retake or has_risk or pending):
             retake.append("请补拍光线充足、主体清晰且包含周边环境的现场照片。")
 
-        if any(f.status == FindingStatus.RISK for f in findings):
+        if has_risk:
             status, message = AnalysisStatus.COMPLETED, None
-        elif coverage in {"partial", "unreadable"} or retake:
+        elif pending or retake:
             status = AnalysisStatus.NEEDS_EVIDENCE
-            message = "现有画面不足以判断风险，请补充证据。"
+            message = "请按补拍建议补充证据。" if retake else "请核实下列事项的判断依据。"
         else:
             status = AnalysisStatus.NO_FINDINGS
             message = "当前图片可见范围内未发现明确的消防风险。"

@@ -69,8 +69,15 @@ def test_review_with_two_crops(turn, monkeypatch):
     import copy
 
     final = copy.deepcopy(dict(turn, action="submit_findings", requests=[]))
-    e = final["findings"][0]["evidence"][1]
-    e.update(view_id="crop-1", region_ids=["R2"], certainty="observed", text="纸箱挡住箱门。")
+    hydrant = final["findings"][1]
+    hydrant.update(
+        verdict="risk",
+        risk_priority="high",
+        rationale="纸箱阻止箱门开启，影响取用。",
+        candidates=[dict(issue_code="HYDRANT_OBSTRUCTED", evidence_ids=["E2"])],
+    )
+    e = hydrant["evidence"][0]
+    e.update(view_id="crop-1", region_ids=["R2"], role="basis", text="纸箱挡住箱门。")
     final["regions"][1]["bbox_1000"] = [0, 0, 1000, 1000]
     result, run, calls = exercise(monkeypatch, turn, final)
     assert result.status == "completed" and result.mode == "agent" and not result.review_error
@@ -79,8 +86,9 @@ def test_review_with_two_crops(turn, monkeypatch):
     assert calls[1]["max_tokens"] == 8092
     content = calls[1]["messages"][1]["content"]
     assert sum(part["type"] == "image_url" for part in content) == 3
-    assert result.findings[0].evidence[1].bboxes == [[300, 100, 900, 900]]
-    assert "HYDRANT_OBSTRUCTED" in result.findings[0].rules.suggested_issue_codes
+    assert "HYDRANT_OBSTRUCTED" in content[-1]["text"]
+    assert result.findings[1].evidence[0].bboxes == [[300, 100, 900, 900]]
+    assert "HYDRANT_OBSTRUCTED" in result.findings[1].rules.suggested_issue_codes
     assert "crop-1" in render_result_html(result)
     assert run.attempts[0]["attempt_id"] != run.attempts[1]["attempt_id"]
     assert "base64" not in json.dumps(run.audit())
@@ -147,7 +155,7 @@ def test_failed_review_preserves_first_pass(monkeypatch, turn, failure):
     result, run, calls = exercise(monkeypatch, turn, answer)
     assert len(calls) == 2 and result.findings and result.review_error
     assert result.findings[0].rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
-    assert result.findings[0].candidates[1].status == "pending"
+    assert result.findings[1].status == "pending" and not result.findings[1].rules.actions
     assert "XFF-60-1-4" not in render_result_html(result)
     turn["findings"] = []
     result, _, _ = exercise(monkeypatch, turn, answer)

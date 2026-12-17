@@ -20,6 +20,7 @@ from fire_safety.models import (
     QwenConfigurationError,
     QwenRequestError,
     build_visual_prompt,
+    catalog_reference,
     request_investigation,
 )
 from fire_safety.risk_packs import IssueCodeDefinition, RuleCatalog
@@ -128,12 +129,10 @@ def run_analysis(
     )
 
 
-def test_prompt_injects_issue_code_catalog() -> None:
+def test_investigation_instructions_are_independent_of_catalog() -> None:
     prompt = build_visual_prompt()
-
-    assert "{{ISSUE_CATALOG}}" not in prompt
-    assert "`PASSAGE_OBSTRUCTED`" in prompt
-    assert "画面中的人员通行路径被物体明显占用" in prompt
+    assert "PASSAGE_OBSTRUCTED" not in prompt
+    assert "画面中的人员通行路径被物体明显占用" in catalog_reference()
     assert "禁止输出" in prompt
     assert "法规名称" in prompt
 
@@ -155,7 +154,7 @@ def test_prompt_uses_the_injected_rule_catalog() -> None:
         clauses=(),
     )
 
-    prompt = build_visual_prompt(rule_catalog=catalog)
+    prompt = catalog_reference(catalog)
 
     assert "`CUSTOM_PROMPT_CODE`：只应来自传入的统一 RuleCatalog" in prompt
     assert "`PASSAGE_OBSTRUCTED`" not in prompt
@@ -320,13 +319,20 @@ def test_provider_error_is_not_retried() -> None:
     [
         "not json",
         json.dumps({"scene_summary": "场景", "regions": []}),
-        valid_response_json().replace('"observed"', '"invalid"'),
     ],
 )
 def test_invalid_structured_content_maps_to_invalid_model_output(content: str) -> None:
     with pytest.raises(InvalidModelOutputError) as error:
         run_analysis(FakeCompletions(content=content))
 
+    assert error.value.reason == "schema_validation_failed"
+
+
+def test_invalid_evidence_role_is_rejected():
+    payload = json.loads(valid_response_json())
+    payload["findings"][0]["evidence"][0]["role"] = "invalid"
+    with pytest.raises(InvalidModelOutputError) as error:
+        run_analysis(FakeCompletions(content=json.dumps(payload)))
     assert error.value.reason == "schema_validation_failed"
 
 

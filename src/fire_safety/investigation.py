@@ -8,6 +8,7 @@ from fire_safety.risk_packs import RuleCatalog
 from fire_safety.rules import resolve_rules
 from fire_safety.schemas import (
     AnalysisFinding,
+    CandidateRef,
     CheckedEvidence,
     CodeCandidate,
     FindingStatus,
@@ -77,60 +78,42 @@ def _locate(item: Observation, regions: dict[str, list[int]], run: Run) -> Check
     )
 
 
-def _assess(ids: list[str], evidence: dict[str, CheckedEvidence]) -> tuple[FindingStatus, str]:
-    """Evaluate reference integrity and explicit polarity, never infer facts from wording."""
-    if not ids or len(set(ids)) != len(ids) or not set(ids) <= evidence.keys():
-        return FindingStatus.PENDING, "证据引用为空、重复或不属于本项"
-    if any(evidence[key].location_status == "broken" for key in ids):
-        return FindingStatus.PENDING, "证据定位引用损坏"
-    signs = {evidence[key].certainty for key in ids}
-    if signs == {"contradicted"}:
-        return FindingStatus.EXCLUDED, "所引观察均为反证"
-    if {"observed", "contradicted"} <= signs:
-        return FindingStatus.PENDING, "所引观察存在冲突"
-    if "uncertain" in signs:
-        return FindingStatus.PENDING, "关键观察尚不确定"
-    return FindingStatus.RISK, "引用完整，所引观察均标为支持"
+def _check_code(
+    ref: CandidateRef, status: FindingStatus, basis: set[str], allowed: set[str]
+) -> CodeCandidate:
+    """Only link a code to the finding's own traceable primary evidence."""
+    ids = ref.evidence_ids
+    if status != FindingStatus.RISK:
+        state, reason = "not_evaluated", "本项未发布为风险"
+    elif not ids or len(set(ids)) != len(ids) or not set(ids) <= basis:
+        state, reason = "invalid", "需引用本项有效的直接依据，引用不可为空或重复"
+    elif ref.issue_code not in allowed:
+        state, reason = "unknown", "目录中无此代码"
+    else:
+        state, reason = "eligible", "代码在目录内，依据引用有效"
+    return CodeCandidate(**ref.model_dump(), status=state, reason=reason)
 
 
 def check_findings(visual: Investigation, catalog: RuleCatalog, run: Run) -> list[AnalysisFinding]:
-    """Assess each hypothesis before resolving eligible codes against the snapshot."""
+    """Keep the model's verdict separate from evidence integrity and catalog coverage."""
     regions = valid_regions(visual.regions)
     allowed = {item.code for item in catalog.issue_codes}
     checked = []
     for finding in visual.findings:
-        evidence = {e.evidence_id: _locate(e, regions, run) for e in finding.evidence}
-        referenced = {key for ref in finding.candidates for key in ref.evidence_ids}
-        orphan_counter = any(
-            item.certainty == "contradicted" and key not in referenced
-            for key, item in evidence.items()
-        )
-        candidates = []
-        for ref in finding.candidates:
-            assessment, reason = _assess(ref.evidence_ids, evidence)
-            if assessment != FindingStatus.RISK:
-                state = assessment.value
-            elif orphan_counter:
-                state, reason = "pending", "本项有未分配给候选代码的反证"
-            elif ref.issue_code not in allowed:
-                state, reason = "unknown", "保留风险，目录中无此代码，跳过法规匹配"
-            else:
-                state = "eligible"
-            candidates.append(CodeCandidate(**ref.model_dump(), status=state, reason=reason))
-        if not candidates:
-            status, _ = _assess(list(evidence), evidence)
-        elif any(c.supports_risk for c in candidates):
-            status = FindingStatus.RISK
-        elif any(c.status == "pending" for c in candidates):
+        evidence = [_locate(e, regions, run) for e in finding.evidence]
+        basis = {e.evidence_id for e in evidence if e.is_valid_basis}
+        status = finding.verdict
+        error = None
+        if status != FindingStatus.PENDING and not basis:
             status = FindingStatus.PENDING
-        else:
-            status = FindingStatus.EXCLUDED
-        checked.append((finding, evidence, candidates, status))
+            error = "缺少可追溯的直接依据，模型结论待核实"
+        candidates = [_check_code(ref, status, basis, allowed) for ref in finding.candidates]
+        checked.append((finding, evidence, candidates, status, error))
         run.emit("evidence_added")
 
     run.emit("resolving_rules")
     results = []
-    for finding, evidence, candidates, status in checked:
+    for finding, evidence, candidates, status, error in checked:
         if status == FindingStatus.RISK:
             refs = {c.issue_code: c.evidence_ids for c in candidates if c.status == "eligible"}
             rules = resolve_rules(list(refs), catalog, evidence_by_code=refs)
@@ -149,7 +132,8 @@ def check_findings(visual: Investigation, catalog: RuleCatalog, run: Run) -> lis
                 **finding.model_dump(exclude={"evidence", "candidates", "risk_priority"}),
                 status=status,
                 risk_priority=finding.risk_priority if status == FindingStatus.RISK else None,
-                evidence=list(evidence.values()),
+                validation_error=error,
+                evidence=evidence,
                 candidates=candidates,
                 rules=rules,
             )

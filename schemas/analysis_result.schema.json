@@ -27,18 +27,26 @@
           ],
           "default": null
         },
-        "risk_mechanism": {
+        "verdict": {
+          "$ref": "#/$defs/FindingStatus"
+        },
+        "rationale": {
           "minLength": 1,
-          "title": "Risk Mechanism",
+          "title": "Rationale",
           "type": "string"
         },
-        "limitations": {
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": "Limitations",
-          "type": "array"
+        "validation_error": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Error"
         },
         "evidence": {
           "items": {
@@ -63,8 +71,8 @@
         "status",
         "finding_id",
         "title",
-        "risk_mechanism",
-        "limitations",
+        "verdict",
+        "rationale",
         "evidence",
         "candidates",
         "rules"
@@ -103,13 +111,13 @@
           "title": "Text",
           "type": "string"
         },
-        "certainty": {
+        "role": {
           "enum": [
-            "observed",
-            "uncertain",
-            "contradicted"
+            "basis",
+            "counterevidence",
+            "unknown"
           ],
-          "title": "Certainty",
+          "title": "Role",
           "type": "string"
         },
         "scope": {
@@ -164,7 +172,7 @@
         "evidence_id",
         "view_id",
         "text",
-        "certainty",
+        "role",
         "scope",
         "region_ids",
         "bboxes",
@@ -236,8 +244,8 @@
           "enum": [
             "eligible",
             "unknown",
-            "pending",
-            "excluded"
+            "invalid",
+            "not_evaluated"
           ],
           "title": "Status",
           "type": "string"
@@ -605,8 +613,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "3.0",
-      "default": "3.0",
+      "const": "4.0",
+      "default": "4.0",
       "title": "Schema Version",
       "type": "string"
     },
