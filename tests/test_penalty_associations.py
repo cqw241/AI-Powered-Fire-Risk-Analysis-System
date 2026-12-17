@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from fire_safety.rules import load_rule_catalog, resolve_legal_associations
+from fire_safety.rules import (
+    load_rule_catalog,
+    project_v1,
+    resolve_legal_associations,
+    resolve_rules,
+)
 from fire_safety.schemas import (
     AnalysisEvidence,
     AnalysisFinding,
@@ -55,30 +60,33 @@ def test_mixed_use_other_goods_maps_to_second_paragraph_penalty() -> None:
     assert any("不符合适用的消防技术标准" in item for item in penalty.missing_conditions)
 
 
-def test_penalties_merge_when_multiple_issue_codes_share_one_legal_clause() -> None:
-    catalog = load_rule_catalog()
+def test_paths_never_borrow_another_codes_direct_relation() -> None:
+    resolution = resolve_rules(["PASSAGE_OBSTRUCTED", "HYDRANT_OBSTRUCTED"], load_rule_catalog())
+    group = next(c for c in resolution.clauses if c.clause_id == "XFF-28")
+    paths = {p.issue_code: p for p in group.paths}
+    passage = paths["PASSAGE_OBSTRUCTED"]
+    hydrant = paths["HYDRANT_OBSTRUCTED"]
+    assert passage.relation is LegalRelation.CONDITIONAL
+    assert "疏散通道" in passage.missing_conditions[0]
+    assert [p.clause_id for p in passage.penalties] == ["XFF-60-1-3"]
+    assert hydrant.relation is LegalRelation.DIRECT and not hydrant.missing_conditions
+    assert [p.clause_id for p in hydrant.penalties] == ["XFF-60-1-4"]
+    summary, warnings = project_v1(resolution)
+    assert "XFF-28" not in {c.clause_id for c in summary}
+    assert any("XFF-28" in w and "完整报告" in w for w in warnings)
 
-    associations = resolve_legal_associations(
-        ["PASSAGE_OBSTRUCTED", "HYDRANT_OBSTRUCTED"], catalog
-    )
-    xff28 = next(item for item in associations if item.clause_id == "XFF-28")
 
-    assert [item.clause_id for item in xff28.penalties] == [
-        "XFF-60-1-3",
-        "XFF-60-1-4",
-    ]
-
-
-def test_shared_penalty_does_not_and_conditions_from_alternative_issue_codes() -> None:
-    catalog = load_rule_catalog()
-
-    associations = resolve_legal_associations(
-        ["SMOKING_VISIBLE", "OPEN_FLAME_VISIBLE"], catalog
-    )
-    legal = next(item for item in associations if item.clause_id == "XFF-21-1")
-    penalty = next(item for item in legal.penalties if item.clause_id == "XFF-63-2")
-
-    assert penalty.missing_conditions == []
+def test_shared_penalty_preserves_each_alternatives_conditions() -> None:
+    resolution = resolve_rules(["SMOKING_VISIBLE", "OPEN_FLAME_VISIBLE"], load_rule_catalog())
+    group = next(c for c in resolution.clauses if c.clause_id == "XFF-21-1")
+    penalties = {p.issue_code: p.penalties[0] for p in group.paths}
+    assert {p.clause_id for p in penalties.values()} == {"XFF-63-2"}
+    assert len({p.penalty_binding_id for p in penalties.values()}) == 2
+    assert penalties["SMOKING_VISIBLE"].missing_conditions == []
+    assert "明火" in penalties["OPEN_FLAME_VISIBLE"].missing_conditions[0]
+    summary, warnings = project_v1(resolution)
+    assert all(c.clause_id != "XFF-21-1" for c in summary)
+    assert any("XFF-21-1" in w for w in warnings)
 
 
 def test_penalty_specific_conditions_do_not_duplicate_parent_conditions() -> None:

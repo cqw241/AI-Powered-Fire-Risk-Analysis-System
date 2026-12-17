@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, TypeAlias
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import (
     BaseModel,
@@ -102,23 +102,20 @@ class LegalRelation(StrEnum):
     CONDITIONAL = "conditional"
 
 
-class PenaltyAssociation(VisualModel):
-    """A verified legal-liability clause linked to a resolved legal clause."""
+class ClauseCitation(VisualModel):
+    """Verbatim text as it appeared in the selected catalog."""
 
     clause_id: NonEmptyStr
     source_name: NonEmptyStr
     clause_number: NonEmptyStr
     clause_text: NonEmptyStr
+
+
+class PenaltyAssociation(ClauseCitation):
     missing_conditions: list[NonEmptyStr]
 
 
-class LegalAssociation(VisualModel):
-    """A clause deterministically resolved from an Issue Code."""
-
-    clause_id: NonEmptyStr
-    source_name: NonEmptyStr
-    clause_number: NonEmptyStr
-    clause_text: NonEmptyStr
+class LegalAssociation(ClauseCitation):
     relation: LegalRelation
     missing_conditions: list[NonEmptyStr]
     penalties: list[PenaltyAssociation] = Field(default_factory=list)
@@ -139,8 +136,8 @@ class RuleStatus(StrEnum):
     NO_BINDING = "no_binding"
 
 
-class AnalysisFinding(VisualModel):
-    """Finding enriched with deterministic legal associations."""
+class FindingDetails(VisualModel):
+    """Visual facts common to both report formats."""
 
     finding_id: NonEmptyStr
     title: NonEmptyStr
@@ -148,8 +145,11 @@ class AnalysisFinding(VisualModel):
     risk_priority: RiskPriority
     risk_mechanism: NonEmptyStr
     evidence: Annotated[list[AnalysisEvidence], Field(min_length=1)]
-    legal_associations: list[LegalAssociation]
     limitations: list[NonEmptyStr]
+
+
+class AnalysisFinding(FindingDetails):
+    legal_associations: list[LegalAssociation]
     recommended_action: NonEmptyStr
     rule_status: RuleStatus
     rule_warnings: list[NonEmptyStr]
@@ -165,8 +165,57 @@ class AnalysisStatus(StrEnum):
     INVALID_MODEL_OUTPUT = "invalid_model_output"
 
 
+class PenaltyPath(PenaltyAssociation):
+    penalty_binding_id: NonEmptyStr
+
+
+class DecisionPath(VisualModel):
+    """One binding. Its parent group supplies the clause, the finding supplies evidence."""
+
+    issue_code: NonEmptyStr
+    display_name: NonEmptyStr
+    binding_id: NonEmptyStr
+    relation: LegalRelation
+    missing_conditions: list[NonEmptyStr]
+    penalties: list[PenaltyPath]
+
+
+class ClauseGroup(ClauseCitation):
+    paths: Annotated[list[DecisionPath], Field(min_length=1)]
+
+
+class RecommendedAction(VisualModel):
+    action_id: NonEmptyStr
+    text: NonEmptyStr
+    issue_codes: list[NonEmptyStr]
+
+
+class RuleResolution(VisualModel):
+    suggested_issue_codes: list[NonEmptyStr]
+    clauses: list[ClauseGroup]
+    actions: Annotated[list[RecommendedAction], Field(min_length=1)]
+    status: RuleStatus
+    warnings: list[NonEmptyStr]
+
+
+class AnalysisFindingV2(FindingDetails):
+    code_source: Literal["unverified_model_suggestion"]
+    rules: RuleResolution
+
+
+class AnalysisResultV2(VisualModel):
+    schema_version: Literal["2.0"]
+    snapshot_id: NonEmptyStr | None = None
+    status: AnalysisStatus
+    message: NonEmptyStr | None = None
+    findings: list[AnalysisFindingV2]
+
+    def to_payload(self) -> dict[str, object]:
+        return self.model_dump(mode="json", exclude_none=True)
+
+
 class AnalysisResult(VisualModel):
-    """Public result envelope consumed by the future pipeline and UI."""
+    """Compatibility report for v1 consumers."""
 
     status: AnalysisStatus
     message: NonEmptyStr | None = None
@@ -210,6 +259,14 @@ def _load_schema(path: str | Path, label: str) -> dict[str, object]:
 
 
 __all__ = [
+    "ClauseCitation",
+    "ClauseGroup",
+    "DecisionPath",
+    "PenaltyPath",
+    "RecommendedAction",
+    "RuleResolution",
+    "AnalysisFindingV2",
+    "AnalysisResultV2",
     "ANALYSIS_SCHEMA_PATH",
     "Evidence",
     "AnalysisFinding",

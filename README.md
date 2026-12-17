@@ -33,7 +33,7 @@ uv run python app.py
 
 ```text
 图片解码与 EXIF 修正 → Qwen 结构化视觉分析 → Schema 与 bbox 校验
-→ Issue Code 过滤 → 本地规则包关联法规及处罚规定 → AnalysisResult → 页面展示
+→ Issue Code 过滤 → 本地规则包关联法规及处罚规定 → AnalysisResultV2 → 页面展示
 ```
 
 - Finding 可超出预设 Issue Code；无有效 Code 或无法规绑定时仍展示风险，不生成法规引用。
@@ -41,6 +41,22 @@ uv run python app.py
 - 相关处罚规定只在已命中实体条款时附带展示，不构成违法认定或处罚决定。
 - bbox 使用 0–1000 归一化坐标；单个无效 bbox 不会删除整个 Finding。
 - 图片无法确认的场所属性、距离、审批或维护情况应保留为限制，不得推断为已知事实。
+
+### 完整报告与兼容摘要
+
+页面和 `fire_safety.pipeline.analyze_v2()` 使用[完整报告 v2](examples/analysis_result.v2.example.json)。每个风险保留所有有效条款，默认展示前三条，其余可展开。同一条款按问题代码和绑定分别列出关联类型、待核实条件与处罚。当前代码来自模型建议，尚未完成逐项证据复核。
+
+```python
+from fire_safety.pipeline import analyze_v2, to_v1
+
+async def analyze_for_both_clients(image):
+    report = await analyze_v2(image)
+    return report.to_payload(), to_v1(report).to_payload()
+```
+
+旧 `analyze()` 继续返回 [v1 摘要](examples/analysis_result.example.json)。它最多返回三条实体法规和首项建议，遇到无法合并的条件或处罚时省略该条款并给出提示。由同一份 v2 结果生成摘要无需再次调用模型。
+
+离线验收运行 `uv run --frozen python scripts/replay_architecture_audit.py`，使用仓库内的历史模型输出和规则包，无需密钥或现场图片。[v2 设计和后续工作](docs/全新设计文档.md)列出分阶段验收要求。
 
 设计边界见 [系统设计](docs/设计文档.md)，结构化契约见 `schemas/`，规则数据见 `data/legal/risk_packs/`。三个启用规则包分别覆盖消防安全、电气安全和相关处罚规定。历史规则扩展理由见 `docs/v1.1-法规扩展.md` 与 `docs/v1.3-处罚规定关联.md`。
 

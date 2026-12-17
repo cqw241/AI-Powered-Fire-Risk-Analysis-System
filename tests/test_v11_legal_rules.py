@@ -61,18 +61,12 @@ def test_runtime_catalog_is_loaded_from_the_enabled_risk_packs() -> None:
 def test_electrical_rules_are_owned_by_the_electrical_pack() -> None:
     electrical_dir = RISK_PACKS_DIR / "cn-mainland-electrical-safety"
     fire_dir = RISK_PACKS_DIR / "cn-mainland-fire-safety"
-    electrical_codes = {
-        item["code"]
-        for item in json.loads((electrical_dir / "issue_codes.json").read_text())["issue_codes"]
-    }
-    electrical_clauses = {
-        item["clause_id"]
-        for item in json.loads((electrical_dir / "clauses.json").read_text())["clauses"]
-    }
-    fire_codes = {
-        item["code"]
-        for item in json.loads((fire_dir / "issue_codes.json").read_text())["issue_codes"]
-    }
+    def entries(directory, name):
+        return json.loads((directory / f"{name}.json").read_text(encoding="utf-8"))[name]
+
+    electrical_codes = {item["code"] for item in entries(electrical_dir, "issue_codes")}
+    electrical_clauses = {item["clause_id"] for item in entries(electrical_dir, "clauses")}
+    fire_codes = {item["code"] for item in entries(fire_dir, "issue_codes")}
     assert "ELECTRICAL_WIRING_VISIBLE_HAZARD" in electrical_codes
     assert "SUSPECTED_COMBUSTIBLE_NEAR_ELECTRICAL_PRODUCT" not in electrical_codes
     assert {"XFF-27-2", "GB55037-10.2.3", "GBT13869-5.1.1-3"} <= electrical_clauses

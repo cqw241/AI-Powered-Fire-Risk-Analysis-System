@@ -12,6 +12,7 @@ from fire_safety.rules import (
     resolve_issue_codes,
     resolve_legal_associations,
     resolve_rule_status,
+    resolve_rules,
 )
 from fire_safety.schemas import AnalysisFinding, AnalysisResult, RuleStatus
 
@@ -217,9 +218,7 @@ def test_bound_code_with_every_clause_repealed_reports_no_binding(tmp_path) -> N
     assert any("失效" in warning for warning in warnings)
 
 
-def test_duplicate_bindings_to_one_clause_keep_first_and_warn(tmp_path) -> None:
-    # One code bound to the same clause twice: the second binding is dropped
-    # from the visible list, leaving a warning instead of a silent dedup.
+def test_conflicting_bindings_survive_in_v2_but_not_in_the_summary(tmp_path) -> None:
     issue_path, binding_path, clause_path = _write_catalog_files(
         tmp_path,
         bindings=[
@@ -233,9 +232,12 @@ def test_duplicate_bindings_to_one_clause_keep_first_and_warn(tmp_path) -> None:
     status, warnings = resolve_rule_status(["CODE"], catalog)
     associations = resolve_legal_associations(["CODE"], catalog)
 
-    assert [item.clause_id for item in associations] == ["T-DIRECT"]
+    [group] = resolve_rules(["CODE"], catalog).clauses
+    assert [p.binding_id for p in group.paths] == ["B-T-DIRECT-2", "B-T-DIRECT-1"]
+    assert [p.missing_conditions for p in group.paths] == [[], ["需确认"]]
+    assert not associations
     assert status is RuleStatus.MATCHED
-    assert warnings.count("多条规则绑定对应相同法规条款：《测试法规》第一条（T-DIRECT）") == 1
+    assert len(warnings) == 1 and "T-DIRECT" in warnings[0] and "完整报告" in warnings[0]
 
 
 def test_duplicate_clause_warnings_are_aggregated_for_multiple_issue_codes() -> None:
@@ -244,7 +246,7 @@ def test_duplicate_clause_warnings_are_aggregated_for_multiple_issue_codes() -> 
     _status, warnings = resolve_rule_status(["PASSAGE_OBSTRUCTED", "EXIT_AREA_BLOCKED"], catalog)
 
     duplicate_warnings = [
-        warning for warning in warnings if warning.startswith("多条规则绑定对应相同法规条款")
+        warning for warning in warnings if warning.startswith("多条规则绑定的条件或处罚不同")
     ]
     assert len(duplicate_warnings) == 1
     assert "XFF-28" in duplicate_warnings[0]
@@ -297,7 +299,8 @@ def test_analysis_result_exposes_rule_status() -> None:
 
     finding = result.findings[0]
     assert finding.rule_status is RuleStatus.MATCHED
-    assert finding.rule_warnings == ["未知问题代码：BOGUS"]
+    assert "未知问题代码：BOGUS" in finding.rule_warnings
+    assert any("另有 2 条法规" in w for w in finding.rule_warnings)
     assert len(finding.legal_associations) == 3
 
 
