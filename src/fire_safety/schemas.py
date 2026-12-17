@@ -12,9 +12,8 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
-
-from fire_safety.vocabulary import CONDITIONS, SUBJECTS
 
 NonEmptyStr: TypeAlias = Annotated[
     str,
@@ -42,17 +41,6 @@ class Observation(VisualModel):
     evidence_id: NonEmptyStr
     view_id: NonEmptyStr
     text: NonEmptyStr
-    subject: NonEmptyStr = Field(json_schema_extra={"enum": SUBJECTS})
-    condition: NonEmptyStr = Field(json_schema_extra={"enum": CONDITIONS})
-
-    @field_validator("subject", "condition")
-    @classmethod
-    def normalize_unlisted(cls, value: str, info) -> str:
-        # Some compatible endpoints only enforce JSON syntax. Preserve the observation
-        # and raw response but never promote an unrecognised label to a rule match.
-        choices = SUBJECTS if info.field_name == "subject" else CONDITIONS
-        return value if value in choices else "其他"
-
     certainty: Literal["observed", "uncertain", "contradicted"]
     scope: Literal["region", "scene"]
     region_ids: list[NonEmptyStr]
@@ -66,7 +54,6 @@ class CandidateRef(VisualModel):
 class ObservedFinding(VisualModel):
     finding_id: NonEmptyStr
     title: NonEmptyStr
-    description: NonEmptyStr
     risk_mechanism: NonEmptyStr
     risk_priority: RiskPriority
     evidence: Annotated[list[Observation], Field(min_length=1)]
@@ -95,11 +82,23 @@ class Investigation(VisualModel):
     regions: list[ObservedRegion]
     findings: list[ObservedFinding]
 
+    @model_validator(mode="after")
+    def unique_identities(self) -> Investigation:
+        if len({f.finding_id for f in self.findings}) != len(self.findings):
+            raise ValueError("重复的 finding_id")
+        ids = [e.evidence_id for f in self.findings for e in f.evidence]
+        if len(set(ids)) != len(ids):
+            raise ValueError("重复的 evidence_id")
+        for finding in self.findings:
+            codes = [c.issue_code for c in finding.candidates]
+            if len(set(codes)) != len(codes):
+                raise ValueError("同一发现包含重复的候选代码")
+        return self
+
 
 class ToolRequest(VisualModel):
-    tool: Literal["crop_image", "get_issue_definition", "inspect_evidence"]
+    tool: Literal["crop_image"]
     question: NonEmptyStr
-    target: str
     bbox_1000: list[StrictInt]
 
 
@@ -109,9 +108,9 @@ class AgentTurn(Investigation):
 
 
 class ToolResult(VisualModel):
-    tool: NonEmptyStr
+    tool: Literal["crop_image"]
     target: NonEmptyStr
-    crop_px: tuple[int, int, int, int] | None = None
+    crop_px: tuple[int, int, int, int]
 
 
 class LegalRelation(StrEnum):
@@ -133,6 +132,7 @@ class ClauseCitation(VisualModel):
 class RuleStatus(StrEnum):
     """Outcome of applying the local rule catalog to a Finding's Issue Codes."""
 
+    NOT_EVALUATED = "not_evaluated"
     MATCHED = "matched"
     NO_VALID_ISSUE_CODE = "no_valid_issue_code"
     NO_BINDING = "no_binding"
@@ -179,7 +179,7 @@ class RecommendedAction(VisualModel):
 class RuleResolution(VisualModel):
     suggested_issue_codes: list[NonEmptyStr]
     clauses: list[ClauseGroup]
-    actions: Annotated[list[RecommendedAction], Field(min_length=1)]
+    actions: list[RecommendedAction]
     status: RuleStatus
     warnings: list[NonEmptyStr]
 
@@ -190,9 +190,19 @@ class CheckedEvidence(Observation):
     diagnostics: list[NonEmptyStr]
 
 
+class FindingStatus(StrEnum):
+    RISK = "risk"
+    PENDING = "pending"
+    EXCLUDED = "excluded"
+
+
 class CodeCandidate(CandidateRef):
-    support: Literal["supported", "unresolved", "rejected"]
-    reasons: list[NonEmptyStr]
+    status: Literal["eligible", "unknown", "pending", "excluded"]
+    reason: NonEmptyStr
+
+    @property
+    def supports_risk(self) -> bool:
+        return self.status in ("eligible", "unknown")
 
 
 class OriginalView(VisualModel):
@@ -209,19 +219,28 @@ class Failure(VisualModel):
 
 
 class AnalysisFinding(VisualModel):
+    status: FindingStatus
     finding_id: NonEmptyStr
     title: NonEmptyStr
-    description: NonEmptyStr
-    risk_priority: RiskPriority
+    risk_priority: RiskPriority | None = None
     risk_mechanism: NonEmptyStr
     limitations: list[NonEmptyStr]
     evidence: Annotated[list[CheckedEvidence], Field(min_length=1)]
     candidates: list[CodeCandidate]
     rules: RuleResolution
 
+    @property
+    def risk_evidence_ids(self) -> set[str]:
+        """Only draw observations backing a reported risk, including uncatalogued risks."""
+        if self.status != FindingStatus.RISK:
+            return set()
+        if not self.candidates:
+            return {e.evidence_id for e in self.evidence}
+        return {key for c in self.candidates if c.supports_risk for key in c.evidence_ids}
+
 
 class AnalysisResult(VisualModel):
-    schema_version: Literal["2.2"] = "2.2"
+    schema_version: Literal["3.0"] = "3.0"
     mode: Literal["single_pass", "agent"] = "single_pass"
     tools: list[ToolResult] = Field(default_factory=list)
     review_error: NonEmptyStr | None = None

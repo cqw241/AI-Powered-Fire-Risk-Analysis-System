@@ -16,7 +16,6 @@ from fire_safety.events import Run
 from fire_safety.pipeline import analyze
 from fire_safety.risk_packs import RuleDataError, load_risk_pack_catalog
 from fire_safety.schemas import AnalysisResult, Investigation
-from fire_safety.vocabulary import PREREQUISITES
 
 
 def read(path):
@@ -57,7 +56,6 @@ def install(monkeypatch, completions):
 def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visual):
     schema = read("schemas/single_pass.schema.json")
     assert schema == Investigation.model_json_schema()
-    assert set(PREREQUISITES) == {item.code for item in load_risk_pack_catalog().issue_codes}
     jsonschema.validate(visual, schema)
     output = json.dumps(visual)
     completions = FakeCompletions(content=output)
@@ -99,12 +97,12 @@ def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visua
 def test_examples_and_per_code_support(visual):
     result = local(visual)
     [finding] = result.findings
-    assert [c.support for c in finding.candidates] == ["supported", "unresolved", "supported"]
+    assert [c.status for c in finding.candidates] == ["eligible", "eligible"]
     paths = [p for clause in finding.rules.clauses for p in clause.paths]
     refs = {"HYDRANT_OBSTRUCTED": ["E2"], "PASSAGE_OBSTRUCTED": ["E1"]}
     assert {p.issue_code: p.evidence_ids for p in paths} == refs
     assert "XFF-60-1-5" not in result.model_dump_json()
-    assert "待核实" in ui.render_result_html(result)
+    assert "条款适用条件待核实" in ui.render_result_html(result)
     schema = read("schemas/analysis_result.schema.json")
     jsonschema.validate(result.to_payload(), schema)
     example = read("examples/analysis_result.example.json")
@@ -115,8 +113,6 @@ def test_examples_and_per_code_support(visual):
 @pytest.mark.parametrize(
     "change",
     [
-        {"subject": "配电箱", "condition": "开启或破损", "text": "配电箱门打开"},
-        {"text": "配电箱门打开"},
         {"region_ids": ["missing"]},
         {"region_ids": []},
         {"scope": "scene"},
@@ -129,23 +125,23 @@ def test_hydrant_requires_its_own_valid_evidence(visual, change):
     visual["findings"][0]["evidence"][1].update(change)
     [finding] = local(visual).findings
     assert finding.rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
-    assert finding.candidates[2].support != "supported"
+    assert finding.candidates[1].status != "eligible"
     assert "XFF-60-1-4" not in finding.model_dump_json()
 
 
 @pytest.mark.parametrize(
-    "text,support",
+    "code,text",
     [
-        ("室内走廊门口标有消防通道", "unresolved"),
-        ("没有车道线，仅有消防通道字样", "unresolved"),
-        ("消防车通道标牌前有车辆占道", "supported"),
+        ("HYDRANT_OBSTRUCTED", "水带箱前堆物，箱门开启受阻。"),
+        ("FIRE_LANE_OBSTRUCTION_CONCERN", "并非室内走廊，消防车辆专用路段被货车堵住。"),
     ],
 )
-def test_lane_requires_visible_vehicle_feature(visual, text, support):
-    visual["findings"][0]["evidence"][0].update(subject="车辆通道", text=text)
+def test_code_matching_does_not_parse_observation_wording(visual, code, text):
+    f = visual["findings"][0]
+    f["candidates"] = [dict(issue_code=code, evidence_ids=["E1"])]
+    f["evidence"][0]["text"] = text
     [finding] = local(visual).findings
-    assert finding.candidates[1].support == support
-    assert ("XFF-60-1-5" in finding.model_dump_json()) == (support == "supported")
+    assert finding.rules.suggested_issue_codes == [code]
 
 
 @pytest.mark.parametrize("bbox", [[0, 1, 1001, 20], [0.1, 2, 3, 4], None])
@@ -165,7 +161,7 @@ def test_bad_geometry_keeps_text_and_good_boxes_scene_needs_no_box(visual, bbox)
 def test_missing_and_ambiguous_ids(visual):
     f = visual["findings"][0]
     f["candidates"][0]["evidence_ids"] = ["missing"]
-    assert local(visual).findings[0].candidates[0].support == "unresolved"
+    assert local(visual).findings[0].candidates[0].status == "pending"
     f["evidence"][1]["evidence_id"] = "E1"
     assert local(visual).status == "invalid_model_output"
 
@@ -192,7 +188,7 @@ def test_partial_image_needs_an_observed_fact(visual):
     for item in visual["findings"][0]["evidence"]:
         item["certainty"] = "uncertain"
     report = local(visual)
-    assert report.status == "needs_evidence" and not report.findings
+    assert report.status == "needs_evidence" and report.findings[0].status == "pending"
 
 
 @pytest.mark.parametrize("case", ["image", "configuration", "rules"])
@@ -354,9 +350,10 @@ def test_frozen_holdout_and_contract(monkeypatch, visual):
     ids = [s["sha256"] for s in spec["holdout"]] + spec["development"]
     assert len(ids) == len(set(ids)) == 23
     assert len({s["scene_id"] for s in spec["holdout"]}) == 16
+    catalog_codes = {item.code for item in load_risk_pack_catalog().issue_codes}
     for row in spec["holdout"]:
         codes = row["required"] + row["forbidden"] + row["unclear"]
-        assert len(set(codes)) == len(codes) and set(codes) <= PREREQUISITES.keys()
+        assert len(set(codes)) == len(codes) and set(codes) <= catalog_codes
     settings = configured_settings().model_copy(
         update={
             "qwen_" + key: spec[key]
@@ -381,17 +378,17 @@ def test_frozen_holdout_and_contract(monkeypatch, visual):
 
 
 @pytest.mark.parametrize("pair", read("data/single_pass_eval.json")["protocol_pairs"])
-def test_supplementary_codes_with_explicit_counterevidence(visual, pair):
+def test_supplementary_codes_require_positive_evidence(visual, pair):
     f = visual["findings"][0]
     code = pair["issue_code"]
     f["candidates"] = [{"issue_code": code, "evidence_ids": ["E1"]}]
     e = f["evidence"][0]
-    e.update(subject=pair["subject"], condition=pair["condition"], text=pair["positive"])
+    e.update(text=pair["positive"])
     yes = local(visual).findings[0]
-    assert yes.candidates[0].support == "supported" and yes.rules.clauses
-    e.update(text=pair["negative"], certainty="contradicted")
+    assert yes.candidates[0].status == "eligible" and yes.rules.clauses
+    e.update(text=pair["negative"], certainty="uncertain")
     no = local(visual).findings[0]
-    assert no.candidates[0].support == "rejected" and not no.rules.clauses
+    assert no.candidates[0].status == "pending" and not no.rules.clauses
 
 
 def test_corrupted_injected_catalog_does_not_send(monkeypatch):
@@ -411,14 +408,74 @@ def test_corrupted_injected_catalog_does_not_send(monkeypatch):
     assert result.status == "failed" and result.failure.stage == "rules"
 
 
-def test_unlisted_label_is_unresolved_and_smoking_pair_matches(visual):
+@pytest.mark.parametrize("refs", [[], ["E1", "E1"], ["unknown"], ["E1"], ["E1", "E2"]])
+def test_incomplete_or_conflicting_references_cannot_publish_risk(visual, refs):
     f = visual["findings"][0]
-    f["candidates"] = [{"issue_code": "SMOKING_VISIBLE", "evidence_ids": ["E1"]}]
-    e = f["evidence"][0]
-    e.update(text="手持香烟放在嘴边吸烟", subject="吸烟行为", condition="正在吸烟")
-    finding = local(visual).findings[0]
-    assert finding.candidates[0].support == "unresolved" and not finding.rules.clauses
-    e["condition"] = "可见"
-    finding = local(visual).findings[0]
-    assert finding.candidates[0].support == "supported"
-    assert "XFF-21-1" in {c.clause_id for c in finding.rules.clauses}
+    f["candidates"] = [dict(issue_code="HYDRANT_OBSTRUCTED", evidence_ids=refs)]
+    f["evidence"][1].update(text="箱门可以完全打开", certainty="contradicted")
+    result = local(visual)
+    [finding] = result.findings
+    assert result.status == "needs_evidence" and result.retake
+    assert finding.status == "pending" and finding.risk_priority is None
+    assert finding.rules.status == "not_evaluated" and not finding.rules.actions
+    assert not finding.rules.clauses and not finding.rules.suggested_issue_codes
+    body = ui.render_result_html(result)
+    assert "风险 0 项" in body and "箱门可以完全打开" in body
+    assert "整改建议" not in body and "高风险" not in body
+
+
+def test_only_counterevidence_is_retained_without_retake_or_penalty(visual):
+    f = visual["findings"][0]
+    f["candidates"] = [f["candidates"][1]]
+    f["evidence"][1].update(text="消火栓前无遮挡，可以正常取用。", certainty="contradicted")
+    result = local(visual)
+    [finding] = result.findings
+    assert result.status == "no_findings" and not result.retake
+    assert finding.status == "excluded" and not finding.risk_evidence_ids
+    assert not finding.rules.actions and not finding.rules.clauses
+    body = ui.render_result_html(result)
+    assert "已排除 1 项" in body and "反证" in body and "高风险" not in body
+
+
+def test_mixed_report_limits_counts_annotations_and_rules_to_supported_items(visual, monkeypatch):
+    from copy import deepcopy
+
+    risk = visual["findings"][0]
+    risk["evidence"][1]["certainty"] = "uncertain"
+    for i, certainty in [(2, "uncertain"), (3, "contradicted")]:
+        item = deepcopy(risk)
+        item.update(finding_id=f"F{i}", candidates=[])
+        for e in item["evidence"]:
+            e.update(evidence_id=f"{i}-{e['evidence_id']}", certainty=certainty)
+        visual["findings"].append(item)
+    result = local(visual)
+    assert result.status == "completed" and result.retake
+    assert [f.status for f in result.findings] == ["risk", "pending", "excluded"]
+    assert "风险 1 项 · 待核实 1 项 · 已排除 1 项" in ui.render_result_html(result)
+    assert result.findings[0].rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
+    monkeypatch.setattr(ui, "draw_bboxes", lambda image, boxes: boxes)
+    assert ui._annotated_for_result(prepared_image(), result) == {
+        "F1": [visual["regions"][0]["bbox_1000"]]
+    }
+    jsonschema.validate(result.to_payload(), read("schemas/analysis_result.schema.json"))
+
+
+def test_counterevidence_has_a_local_scope(visual):
+    f = visual["findings"][0]
+    f["evidence"][1].update(text="箱门可正常开启。", certainty="contradicted")
+    [finding] = local(visual).findings
+    assert [c.status for c in finding.candidates] == ["eligible", "excluded"]
+    assert finding.rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
+    assert finding.risk_evidence_ids == {"E1"}
+
+
+def test_candidate_cannot_borrow_another_findings_observation(visual):
+    from copy import deepcopy
+
+    first = visual["findings"][0]
+    second = deepcopy(first)
+    second.update(finding_id="F2", evidence=[dict(first["evidence"][0], evidence_id="E3")])
+    visual["findings"].append(second)
+    first, second = local(visual).findings
+    assert first.status == "risk" and second.status == "pending"
+    assert not second.rules.clauses

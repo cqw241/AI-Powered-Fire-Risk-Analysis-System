@@ -28,7 +28,6 @@
     {
       "finding_id": "F1",
       "title": "走廊堆物遮挡消火栓",
-      "description": "纸箱占据部分走廊并遮挡消火栓箱门下部。",
       "risk_priority": "high",
       "risk_mechanism": "人员通过和开启消火栓箱门可能受到影响。",
       "limitations": [
@@ -39,8 +38,6 @@
           "evidence_id": "E1",
           "view_id": "original",
           "text": "堆放的纸箱占据走廊一侧。",
-          "subject": "人员通道",
-          "condition": "受阻",
           "certainty": "observed",
           "scope": "region",
           "region_ids": [
@@ -50,9 +47,7 @@
         {
           "evidence_id": "E2",
           "view_id": "original",
-          "text": "消火栓箱门前堆有纸箱。",
-          "subject": "消火栓",
-          "condition": "遮挡",
+          "text": "堆放的纸箱挡住消火栓箱门下半部。",
           "certainty": "observed",
           "scope": "region",
           "region_ids": [
@@ -64,12 +59,6 @@
       "candidates": [
         {
           "issue_code": "PASSAGE_OBSTRUCTED",
-          "evidence_ids": [
-            "E1"
-          ]
-        },
-        {
-          "issue_code": "FIRE_LANE_OBSTRUCTION_CONCERN",
           "evidence_ids": [
             "E1"
           ]

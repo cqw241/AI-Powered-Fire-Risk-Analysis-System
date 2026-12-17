@@ -27,7 +27,7 @@ def test_duplicate_region_ids_keep_text(monkeypatch):
     payload = json.loads(valid_response_json())
     payload["regions"].append(deepcopy(payload["regions"][0]))
     result = run(monkeypatch, payload)
-    assert result.status == "completed"
+    assert result.status == "needs_evidence"
     evidence = result.findings[0].evidence[0]
     assert evidence.text and evidence.location_status == "broken" and not evidence.bboxes
     assert not result.findings[0].rules.clauses
@@ -45,10 +45,13 @@ def test_unmatched_evidence_keeps_observation(monkeypatch, codes):
     f = payload["findings"][0]
     f["candidates"] = [dict(issue_code=c, evidence_ids=["E1"]) for c in codes]
     if codes == ["POWER_STRIP_DAISY_CHAIN"]:
-        f["evidence"][0].update(subject="插线板", condition="直接级联", text="两块插线板首尾相接")
+        f["evidence"][0].update(text="两块插线板首尾相接")
     result = run(monkeypatch, payload)
-    assert result.status == "completed"
     finding = result.findings[0]
+    if codes == ["UNKNOWN"]:
+        assert finding.candidates[0].status == "unknown"
+        assert not finding.rules.suggested_issue_codes and not result.retake
+    assert result.status == "completed" and finding.status == "risk"
     assert not finding.rules.clauses and finding.rules.actions
     assert finding.evidence[0].text
     if codes == ["POWER_STRIP_DAISY_CHAIN"]:

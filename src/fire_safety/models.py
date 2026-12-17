@@ -31,7 +31,6 @@ from fire_safety.schemas import (
 )
 from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
-from fire_safety.vocabulary import PREREQUISITES
 
 PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
 ISSUE_CATALOG_PLACEHOLDER = "{{ISSUE_CATALOG}}"
@@ -68,11 +67,7 @@ def build_visual_prompt(
     try:
         template = Path(prompt_path).read_text(encoding="utf-8")
         definitions = (rule_catalog or load_risk_pack_catalog()).issue_codes
-        catalog_lines = []
-        for item in definitions:
-            pair = PREREQUISITES.get(item.code)
-            label = f"（{pair[0]} / {pair[1]}）" if pair else ""
-            catalog_lines.append(f"- `{item.code}`{label}：{item.definition}")
+        catalog_lines = [f"- `{item.code}`：{item.definition}" for item in definitions]
     except (OSError, RuleDataError) as exc:
         raise QwenConfigurationError(
             "视觉分析 Prompt 或 Issue Code 目录无法加载",
@@ -364,10 +359,8 @@ AGENT_PROMPT = """
 采用一次按需复核。上文 original 和坐标规则适用于首轮。每轮必须提交完整观察。
 清楚时 action=submit_findings，requests=[]。需现场补拍时 action=request_more_evidence，
 填写 retake，requests=[]。只有局部放大可能改变判断时才选 action=review，并给出具体问题。
-一次最多四项请求。crop_image 最多两次，target 为空串，bbox_1000 是原图局部矩形。
-get_issue_definition 的 target 是代码，inspect_evidence 的 target 是首轮证据编号，
-这两种请求的 bbox_1000 为空列表。不得重复。若提供复核材料，按视图标签识别图片，
-证据 view_id 必须与其区域坐标所在视图一致。局部图也用自身 0 至 1000 坐标。
-每个区域仅属于一个视图。保留仍成立的发现，检查反证。无法确定托盘是否越过通道线时
-请列明疑点并建议补拍。未看清车辆特征时不得仅凭消防通道文字推断车辆通道。
+首轮将依赖复核才能判断的观察标为 uncertain。仅可请求一至两张不同的 crop_image，
+bbox_1000 指定原图局部，question 写明核查问题。
+如有复核材料，按视图编号引用证据。每个区域仅属于一个视图，坐标相对于该视图。
+保留仍成立的发现，记录新证据和反证，未能判明的疑点列入补拍建议。
 """

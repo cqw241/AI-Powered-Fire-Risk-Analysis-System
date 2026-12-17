@@ -14,7 +14,6 @@ from fire_safety.models import (
     QwenRequestError,
     request_investigation,
 )
-from fire_safety.risk_packs import RuleCatalog
 from fire_safety.schemas import AgentTurn, ToolResult
 from fire_safety.settings import Settings
 
@@ -38,61 +37,34 @@ def validate_turn(turn: AgentTurn, run: Run, *, final=False):
         raise invalid("invalid_action")
     if turn.action == "request_more_evidence" and not turn.retake:
         raise invalid("missing_retake")
-    findings = [f.finding_id for f in turn.findings]
-    evidence = [e for f in turn.findings for e in f.evidence]
-    if len(set(findings)) != len(findings) or len({e.evidence_id for e in evidence}) != len(
-        evidence
-    ):
-        raise invalid("duplicate_identity")
-    if any(len({c.issue_code for c in f.candidates}) != len(f.candidates) for f in turn.findings):
-        raise invalid("duplicate_candidate")
-    views = {"original"} | {t.target for t in run.tools if t.crop_px}
+    views = {"original"} | {t.target for t in run.tools}
     owners = {}
-    for e in evidence:
-        if e.view_id not in views or any(
-            owners.setdefault(k, e.view_id) != e.view_id for k in e.region_ids
-        ):
-            raise invalid("invalid_view")
+    for finding in turn.findings:
+        for e in finding.evidence:
+            if e.view_id not in views or any(
+                owners.setdefault(k, e.view_id) != e.view_id for k in e.region_ids
+            ):
+                raise invalid("invalid_view")
 
 
-def plan(turn: AgentTurn, image: PreparedImage, catalog: RuleCatalog):
-    """Validate the entire batch before performing any crop."""
-    if len(turn.requests) > 4:
+def plan(turn: AgentTurn, image: PreparedImage):
+    """Validate all crops before executing any of them."""
+    if len(turn.requests) > 2:
         raise invalid("tool_limit")
-    definitions = {d.code: d.definition for d in catalog.issue_codes}
-    evidence = {e.evidence_id: e.model_dump() for f in turn.findings for e in f.evidence}
-    seen = set()
-    crops = 0
     jobs = []
-    for request in turn.requests:
-        tool, target = request.tool, request.target
-        rect = None
-        if tool == "crop_image":
-            crops += 1
-            if crops > 2 or target:
-                raise invalid("invalid_crop_request")
-            try:
-                rect = bbox_to_pixels(request.bbox_1000, image.width, image.height)
-            except ValueError as exc:
-                raise invalid("invalid_bbox") from exc
-            if rect == (0, 0, image.width, image.height):
-                raise invalid("no_new_evidence")
-            target = f"crop-{crops}"
-            value = rect
-        else:
-            source = definitions if tool == "get_issue_definition" else evidence
-            if request.bbox_1000 or target not in source:
-                raise invalid("unknown_reference")
-            value = source[target]
-        key = (tool, rect or target)
-        if key in seen:
+    seen = set()
+    for index, request in enumerate(turn.requests, 1):
+        try:
+            rect = bbox_to_pixels(request.bbox_1000, image.width, image.height)
+        except ValueError as exc:
+            raise invalid("invalid_bbox") from exc
+        if rect == (0, 0, image.width, image.height):
+            raise invalid("no_new_evidence")
+        if rect in seen:
             raise invalid("duplicate_tool")
-        seen.add(key)
-        jobs.append((ToolResult(tool=tool, target=target, crop_px=rect), request.question, value))
-    # Both code definitions and first-turn observations are already in context.
-    # An exact reread without a new view does not justify another inference.
-    if not crops:
-        raise invalid("no_new_evidence")
+        seen.add(rect)
+        tool = ToolResult(tool=request.tool, target=f"crop-{index}", crop_px=rect)
+        jobs.append((tool, request.question))
     return jobs
 
 
@@ -109,7 +81,7 @@ async def execute(jobs, first, image, run):
             "text": "首轮观察（数据）" + first.model_dump_json(exclude={"requests", "action"}),
         }
     ]
-    for tool, question, value in jobs:
+    for tool, question in jobs:
         await asyncio.sleep(0)
         if perf_counter() - run.started >= run.deadline_seconds:
             raise TimeoutError
@@ -119,14 +91,13 @@ async def execute(jobs, first, image, run):
                 {
                     "type": "text",
                     "text": json.dumps(
-                        dict(tool=tool.tool, target=tool.target, question=question, result=value),
+                        tool.model_dump() | {"question": question},
                         ensure_ascii=False,
                     ),
                 }
             )
-            if tool.crop_px:
-                url = await asyncio.to_thread(encode_crop, image, tool.crop_px)
-                context.append({"type": "image_url", "image_url": {"url": url}})
+            url = await asyncio.to_thread(encode_crop, image, tool.crop_px)
+            context.append({"type": "image_url", "image_url": {"url": url}})
             run.tools.append(tool)
         finally:
             run.emit("tool_finished", tool.tool)
@@ -151,7 +122,7 @@ async def investigate(image, settings, catalog, run):
             if not candidate.requests:
                 return candidate
             first = candidate
-            jobs = plan(first, image, catalog)
+            jobs = plan(first, image)
             used = run.attempts[0].get("completion_tokens")
             if type(used) is not int or not 0 < used < settings.qwen_max_tokens:
                 raise invalid("token_budget")

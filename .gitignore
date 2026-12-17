@@ -1,6 +1,7 @@
 data/images/
 .env
 .venv/
+.venv-linux/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
