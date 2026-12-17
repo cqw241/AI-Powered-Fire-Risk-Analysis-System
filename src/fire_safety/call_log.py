@@ -9,15 +9,11 @@ from threading import Lock
 from typing import Any
 
 from fire_safety.events import Run
+from fire_safety.providers import METHOD_NAMES
 from fire_safety.settings import Settings
 from fire_safety.timing import TimingReport
 
 _WRITE_LOCK = Lock()
-METHOD_NAMES = {
-    "llamacpp": "Llama.cpp",
-    "dashscope": "阿里云百炼",
-    "vllm": "vLLM",
-}
 _STAGE_FIELDS = {
     "图片预处理": "image_preprocessing_seconds",
     "模型请求": "model_request_seconds",
@@ -61,6 +57,8 @@ def build_call_record(
         temperature=settings.qwen_temperature,
         reasoning_effort=settings.qwen_reasoning_effort,
         max_tokens=settings.qwen_max_tokens,
+        max_requests=settings.agent_max_requests,
+        max_crops=settings.agent_max_crops,
         max_pixels=settings.qwen_max_pixels,
         timeout_seconds=settings.qwen_timeout_seconds,
     )

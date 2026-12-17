@@ -19,9 +19,8 @@ from fire_safety.image import (
 from fire_safety.investigation import check_findings
 from fire_safety.models import (
     InvalidModelOutputError,
-    QwenConfigurationError,
-    QwenError,
-    request_investigation,
+    ModelConfigurationError,
+    ModelError,
 )
 from fire_safety.risk_packs import RuleCatalog, RuleDataError, load_risk_pack_catalog
 from fire_safety.schemas import (
@@ -56,11 +55,11 @@ async def analyze(
         result = _error("image", exc.reason, str(exc))
     except RuleDataError:
         result = _error("rules", "invalid_catalog", "法规快照加载失败，请检查本地规则包。")
-    except QwenConfigurationError as exc:
+    except ModelConfigurationError as exc:
         result = _error("configuration", exc.reason, str(exc))
     except InvalidModelOutputError as exc:
         result = _error("response", exc.reason, str(exc))
-    except QwenError as exc:
+    except ModelError as exc:
         result = _error("request", exc.reason, str(exc), exc.retryable)
     except Exception:
         run.failure = Failure(stage="internal", reason="unexpected_error", retryable=False)
@@ -115,14 +114,7 @@ async def _investigate(
         run.pack_versions = catalog.pack_versions
         run.emit("snapshot_ready")
         settings = settings or get_settings()
-        if settings.analysis_mode == "agent" and agent.supported(settings):
-            visual = await agent.investigate(prepared, settings, catalog, run)
-        else:
-            if settings.analysis_mode == "agent":
-                run.review_error = "unsupported_endpoint"
-            visual = await request_investigation(
-                prepared, settings=settings, rule_catalog=catalog, run=run
-            )
+        visual = await agent.investigate(prepared, settings, catalog, run)
     except ValidationError:
         return _error("configuration", "invalid_settings", "模型或图片配置无效")
 

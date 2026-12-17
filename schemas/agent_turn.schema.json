@@ -33,6 +33,56 @@
       "title": "FindingStatus",
       "type": "string"
     },
+    "Investigation": {
+      "additionalProperties": false,
+      "properties": {
+        "scene_summary": {
+          "minLength": 1,
+          "title": "Scene Summary",
+          "type": "string"
+        },
+        "coverage": {
+          "enum": [
+            "sufficient",
+            "partial",
+            "unreadable"
+          ],
+          "title": "Coverage",
+          "type": "string"
+        },
+        "retake": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Retake",
+          "type": "array"
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/$defs/ObservedRegion"
+          },
+          "title": "Regions",
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/ObservedFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scene_summary",
+        "coverage",
+        "retake",
+        "regions",
+        "findings"
+      ],
+      "title": "Investigation",
+      "type": "object"
+    },
     "Observation": {
       "additionalProperties": false,
       "properties": {
@@ -183,11 +233,6 @@
     "ToolRequest": {
       "additionalProperties": false,
       "properties": {
-        "tool": {
-          "const": "crop_image",
-          "title": "Tool",
-          "type": "string"
-        },
         "question": {
           "minLength": 1,
           "title": "Question",
@@ -195,84 +240,54 @@
         },
         "bbox_1000": {
           "items": {
+            "maximum": 1000,
+            "minimum": 0,
             "type": "integer"
           },
+          "maxItems": 4,
+          "minItems": 4,
           "title": "Bbox 1000",
           "type": "array"
+        },
+        "tool": {
+          "const": "crop_image",
+          "title": "Tool",
+          "type": "string"
         }
       },
       "required": [
-        "tool",
         "question",
-        "bbox_1000"
+        "bbox_1000",
+        "tool"
       ],
       "title": "ToolRequest",
       "type": "object"
     }
   },
   "additionalProperties": false,
+  "description": "Fallback wire format for multi-image endpoints without function calling.",
   "properties": {
-    "scene_summary": {
-      "minLength": 1,
-      "title": "Scene Summary",
-      "type": "string"
-    },
-    "coverage": {
-      "enum": [
-        "sufficient",
-        "partial",
-        "unreadable"
-      ],
-      "title": "Coverage",
-      "type": "string"
-    },
-    "retake": {
-      "items": {
-        "minLength": 1,
-        "type": "string"
-      },
-      "title": "Retake",
-      "type": "array"
-    },
-    "regions": {
-      "items": {
-        "$ref": "#/$defs/ObservedRegion"
-      },
-      "title": "Regions",
-      "type": "array"
-    },
-    "findings": {
-      "items": {
-        "$ref": "#/$defs/ObservedFinding"
-      },
-      "title": "Findings",
-      "type": "array"
-    },
-    "action": {
-      "enum": [
-        "review",
-        "submit_findings",
-        "request_more_evidence"
-      ],
-      "title": "Action",
-      "type": "string"
-    },
     "requests": {
       "items": {
         "$ref": "#/$defs/ToolRequest"
       },
       "title": "Requests",
       "type": "array"
+    },
+    "report": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Investigation"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
-    "scene_summary",
-    "coverage",
-    "retake",
-    "regions",
-    "findings",
-    "action",
-    "requests"
+    "requests",
+    "report"
   ],
   "title": "AgentTurn",
   "type": "object"

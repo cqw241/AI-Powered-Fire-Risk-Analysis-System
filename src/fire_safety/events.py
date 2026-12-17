@@ -37,7 +37,7 @@ class Run:
     failure: Failure | None = None
     mode: str = "single_pass"
     focus: str | None = None
-    deadline_seconds: float = float("inf")
+    protocol: str = "off"
     attempts: list[dict] = field(default_factory=list)
     tools: list[ToolResult] = field(default_factory=list)
     review_error: str | None = None
@@ -77,6 +77,7 @@ class Run:
             "failure_stage": self.failure.stage if self.failure else None,
             "retryable": self.failure.retryable if self.failure else None,
             "mode": self.mode,
+            "protocol": self.protocol,
             "attempts": self.attempts,
             "tools": [t.model_dump() for t in self.tools],
             "review_error": self.review_error,

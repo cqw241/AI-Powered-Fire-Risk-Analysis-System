@@ -19,7 +19,7 @@ async def main() -> None:
     draw.ellipse((350, 140, 550, 340), fill="red")
     buffer = BytesIO()
     image.save(buffer, "PNG")
-    settings = get_settings()
+    settings = get_settings().model_copy(update={"agent_protocol": "off"})
     run = Run()
     with recording(TimingRecorder()) as recorder:
         result = await analyze(buffer.getvalue(), settings=settings, run=run)
