@@ -31,10 +31,25 @@ def valid_regions(regions: list[ObservedRegion] | list[VisualRegion]) -> dict[st
     return valid
 
 
-def _locate(item: Observation, regions: dict[str, list[int]]) -> CheckedEvidence:
+def map_box(box, rect, width, height):
+    x, y, right, bottom = rect
+
+    def project(value, start, stop, size):
+        return round((start * 1000 + value * (stop - start)) / size)
+
+    return [
+        project(box[0], x, right, width),
+        project(box[1], y, bottom, height),
+        project(box[2], x, right, width),
+        project(box[3], y, bottom, height),
+    ]
+
+
+def _locate(item: Observation, regions: dict[str, list[int]], run: Run) -> CheckedEvidence:
     reasons = []
     ids = item.region_ids
-    if item.view_id != "original":
+    rect = next((t.crop_px for t in run.tools if t.crop_px and t.target == item.view_id), None)
+    if item.view_id != "original" and not rect:
         reasons.append("视图引用不存在")
     if (item.scope == "region") != bool(ids):
         reasons.append("定位范围与区域引用不一致")
@@ -44,6 +59,13 @@ def _locate(item: Observation, regions: dict[str, list[int]]) -> CheckedEvidence
     for key in dict.fromkeys(ids):
         if key not in regions:
             reasons.append(f"区域 {key} 缺失、重复或坐标无效")
+        elif rect and item.scope == "region":
+            mapped = map_box(regions[key], rect, run.prepared.width, run.prepared.height)
+            try:
+                validate_bbox_1000(mapped)
+                boxes.append(mapped)
+            except InvalidBoundingBox:
+                reasons.append("局部区域过小，无法映射到原图")
         elif item.view_id == "original" and item.scope == "region":
             boxes.append(regions[key])
     return CheckedEvidence(
@@ -118,7 +140,7 @@ def check_findings(
     allowed = {item.code for item in catalog.issue_codes}
     checked = []
     for finding in visual.findings:
-        evidence = {e.evidence_id: _locate(e, regions) for e in finding.evidence}
+        evidence = {e.evidence_id: _locate(e, regions, run) for e in finding.evidence}
         candidates = [_check(ref, evidence, allowed) for ref in finding.candidates]
         if len({c.issue_code for c in candidates}) != len(candidates):
             raise VisualCleanupError("同一发现包含重复的候选代码")

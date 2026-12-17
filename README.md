@@ -31,6 +31,12 @@ uv run python app.py
 - `QWEN_REASONING_EFFORT` 可选 `none`、`low`、`medium`、`xhigh`；留空时使用服务端默认行为。
 - `QWEN_TEMPERATURE` 可设为 `0.1`，允许范围为 0–2；留空时使用服务端默认值。
 
+## 可选的局部复核
+
+默认 `ANALYSIS_MODE=single_pass`。设置 `ANALYSIS_MODE=agent` 并重启可试用按需复核。已验证的组合是 `https://dashscope.aliyuncs.com/compatible-mode/v1`、`dashscope`、`qwen4-35b-a3b`、`json_schema`。其他组合保持单轮并显示原因。
+
+模型可提交结果、请求补拍，或申请一次只读工具批次。每次分析最多两次模型请求，共享输出 token 和总时限。展开复核材料可查看局部视图编号和原图像素范围。16 张留出图未自主触发第二轮，详见 [PR3 评估](docs/pr3-验收.md)。
+
 ## 结果如何产生
 
 ```text
@@ -38,7 +44,7 @@ uv run python app.py
 → 逐代码核对观察、对象、状态和区域引用 → 本地规则包关联法规及处罚规定 → AnalysisResultV2 → 页面展示
 ```
 
-- 每张图最多请求一次。只有响应正常结束、范围充分且没有发现或补拍项时才返回 `no_findings`。无法充分判读时返回 `needs_evidence` 和补拍建议。
+- 默认模式每张图最多请求一次。只有响应正常结束、范围充分且没有发现或补拍项时才返回 `no_findings`。无法充分判读时返回 `needs_evidence` 和补拍建议。
 - Finding 可超出预设 Issue Code；无有效 Code 或无法规绑定时仍展示风险，不生成法规引用。
 - 法规分为 `direct` 与 `conditional`。后者会同时展示法规和仍需现场确认的 `missing_conditions`。
 - 相关处罚规定只在已命中实体条款时附带展示，不构成违法认定或处罚决定。

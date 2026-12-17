@@ -28,7 +28,12 @@ from fire_safety.risk_packs import (
     get_rule_catalog,
     load_issue_code_definitions,
 )
-from fire_safety.schemas import Investigation, VisualInvestigation, load_visual_investigation_schema
+from fire_safety.schemas import (
+    AgentTurn,
+    Investigation,
+    VisualInvestigation,
+    load_visual_investigation_schema,
+)
 from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
 from fire_safety.vocabulary import PREREQUISITES
@@ -125,6 +130,8 @@ async def _read_stream(
     async for chunk in stream:
         if getattr(chunk, "usage", None) is not None:
             usage = chunk.usage
+            for key in ("prompt_tokens", "completion_tokens"):
+                run.attempts[-1][key] = getattr(usage, key, None)
         choices = getattr(chunk, "choices", None) or []
         if choices and first_frame_seconds is None:
             first_frame_seconds = perf_counter() - requested_at
@@ -190,7 +197,12 @@ def _require_content(content: str) -> str:
 
 
 def _build_request(
-    image: PreparedImage, settings: Settings, catalog: RuleCatalog | None, run: Run, legacy: bool
+    image: PreparedImage,
+    settings: Settings,
+    catalog: RuleCatalog | None,
+    run: Run,
+    legacy: bool,
+    context: list | None = None,
 ) -> dict[str, Any]:
     try:
         url = urlsplit(settings.qwen_base_url or "")
@@ -218,6 +230,11 @@ def _build_request(
         )
     except (OSError, ValueError) as exc:
         raise QwenConfigurationError("无法加载视觉契约", reason="invalid_schema") from exc
+    if run.mode == "agent":
+        schema = AgentTurn.model_json_schema()
+        prompt += "\n" + AGENT_PROMPT
+        if context is not None:
+            prompt += "\n这是最终轮。禁止请求工具，返回完整修订报告，requests 必须为空。"
     schema_text = json.dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     run.schema_sha256 = sha256(schema_text.encode()).hexdigest()
     response_format: dict[str, Any] = {"type": settings.qwen_response_format}
@@ -255,6 +272,10 @@ def _build_request(
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if run.mode == "agent" and run.focus:
+        request["messages"][1]["content"].append({"type": "text", "text": run.focus})
+    if context:
+        request["messages"][1]["content"].extend(context)
     if settings.qwen_temperature is not None:
         request["temperature"] = settings.qwen_temperature
     if extra:
@@ -266,6 +287,7 @@ async def _complete(
     request: dict[str, Any], settings: Settings, run: Run, client: AsyncOpenAI | None
 ) -> str:
     parts: list[str] = []
+    started = None
     try:
         async with AsyncExitStack() as stack:
             if client is None:
@@ -276,7 +298,21 @@ async def _complete(
                         max_retries=0,
                     )
                 )
-            run.attempt_id = f"{run.run_id}:1"
+            if run.mode == "agent" and perf_counter() - run.started >= run.deadline_seconds:
+                raise QwenRequestError("调查超时", reason="timeout", retryable=True)
+            if len(run.attempts) >= (2 if run.mode == "agent" else 1):
+                raise QwenRequestError("请求次数已达上限", reason="request_limit")
+            run.attempt_id = f"{run.run_id}:{len(run.attempts) + 1}"
+            run.finish_reason = run.response_sha256 = None
+            run.attempts.append(
+                dict(
+                    attempt_id=run.attempt_id,
+                    prompt_sha256=run.prompt_sha256,
+                    schema_sha256=run.schema_sha256,
+                    max_tokens=settings.qwen_max_tokens,
+                )
+            )
+            started = perf_counter()
             run.emit("request_started")
             requested_at = perf_counter()
             async with asyncio.timeout(settings.qwen_timeout_seconds):
@@ -314,7 +350,13 @@ async def _complete(
         if content:
             run.response_sha256 = sha256(content.encode()).hexdigest()
             capture_model_output(content)
-        if run.attempt_id:
+        if started is not None:
+            run.outputs.append(content)
+            run.attempts[-1].update(
+                finish_reason=run.finish_reason,
+                response_sha256=run.response_sha256,
+                seconds=round(perf_counter() - started, 6),
+            )
             run.emit("request_finished")
     return content
 
@@ -327,14 +369,18 @@ async def request_investigation(
     rule_catalog: RuleCatalog | None = None,
     run: Run | None = None,
     legacy: bool = False,
+    context: list | None = None,
 ) -> Investigation | VisualInvestigation:
     """Select the contract before sending. Never retry or fall back on provider failure."""
     run = run or Run()
     settings = settings or get_settings()
     with stage("模型请求"):
-        request = _build_request(image, settings, rule_catalog, run, legacy)
+        request = _build_request(image, settings, rule_catalog, run, legacy, context)
         content = await _complete(request, settings, run, client)
     with stage(POST_MODEL_STAGE):
+        used = run.attempts[-1].get("completion_tokens")
+        if run.mode == "agent" and type(used) is int and used > settings.qwen_max_tokens:
+            raise InvalidModelOutputError("模型超出输出预算", reason="token_budget")
         if run.finish_reason != "stop" and (content or run.finish_reason):
             raise InvalidModelOutputError(
                 f"模型未正常完成（{run.finish_reason or '缺少结束标记'}）",
@@ -346,9 +392,24 @@ async def request_investigation(
             if legacy and isinstance(payload, list) and len(payload) == 1:
                 payload = payload[0]
             contract = VisualInvestigation if legacy else Investigation
+            if run.mode == "agent":
+                return AgentTurn.model_validate(payload)
             return contract.model_validate(payload)
         except (ValidationError, ValueError) as exc:
             raise InvalidModelOutputError(
                 "模型返回的结构化结果无效",
                 reason="schema_validation_failed",
             ) from exc
+
+
+AGENT_PROMPT = """
+采用一次按需复核。上文 original 和坐标规则适用于首轮。每轮必须提交完整观察。
+清楚时 action=submit_findings，requests=[]。需现场补拍时 action=request_more_evidence，
+填写 retake，requests=[]。只有局部放大可能改变判断时才选 action=review，并给出具体问题。
+一次最多四项请求。crop_image 最多两次，target 为空串，bbox_1000 是原图局部矩形。
+get_issue_definition 的 target 是代码，inspect_evidence 的 target 是首轮证据编号，
+这两种请求的 bbox_1000 为空列表。不得重复。若提供复核材料，按视图标签识别图片，
+证据 view_id 必须与其区域坐标所在视图一致。局部图也用自身 0 至 1000 坐标。
+每个区域仅属于一个视图。保留仍成立的发现，检查反证。无法确定托盘是否越过通道线时
+请列明疑点并建议补拍。未看清车辆特征时不得仅凭消防通道文字推断车辆通道。
+"""

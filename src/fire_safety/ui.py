@@ -514,6 +514,8 @@ _EMPTY_HINT_HTML = (
 )
 
 _EVENT_LABELS = {
+    "tool_started": "正在提取复核材料",
+    "tool_finished": "已提取复核材料",
     "preparing": "正在检查图片和配置",
     "snapshot_ready": "规则快照已就绪",
     "request_started": "已发起模型请求，等待响应",
@@ -540,6 +542,8 @@ def render_empty_html() -> str:
 
 def render_loading_html(event: RunEvent | None = None) -> str:
     label = _EVENT_LABELS[event.type if event else "preparing"]
+    if event and event.attempt_id and event.attempt_id.endswith(":2"):
+        label = "第 2 轮复核 · " + label
     return (
         '<div class="frs"><div class="banner banner-info" role="status" aria-live="polite">'
         f'<p class="banner-title">{label}</p></div></div>'
@@ -552,6 +556,24 @@ def render_result_html(result: Report) -> str:
         if result.status is AnalysisStatus.COMPLETED
         else _render_status_html(result)
     )
+    if isinstance(result, AnalysisResultV2):
+        if result.review_error:
+            label = (
+                "端点未验证多图协议，已使用单轮模式"
+                if result.review_error == "unsupported_endpoint"
+                else "复核未完成，保留首轮观察"
+            )
+            body = f'<p role="status">{label} · {_esc(result.review_error)}</p>' + body
+        if result.tools:
+            details = "".join(
+                f"<li>{_esc(t.tool)} · {_esc(t.target)} {_esc(t.crop_px or '')}</li>"
+                for t in result.tools
+            )
+            body = (
+                f"<details><summary>复核材料 · {len(result.tools)} 项</summary>"
+                f"<ul>{details}</ul></details>"
+                + body
+            )
     if not isinstance(result, AnalysisResultV2) or not result.scene_summary:
         return body
     labels = {"sufficient": "可判读", "partial": "部分可判读", "unreadable": "无法判读"}
@@ -693,7 +715,7 @@ def _render_finding_html(finding: ReportFinding) -> str:
                 else ""
             )
             if isinstance(evidence, CheckedEvidence):
-                prefix = _esc(evidence.evidence_id) + " · "
+                prefix = _esc(evidence.evidence_id) + " · " + _esc(evidence.view_id) + " · "
                 notes = "".join(f"<p>{_esc(note)}</p>" for note in evidence.diagnostics)
                 if evidence.location_status == "scene":
                     tag = "（场景级）"
@@ -892,7 +914,14 @@ async def _run_analysis_event(
         drawing_notice
         + result_html
         + render_timing_html(timing)
-        + render_model_output_html(raw_output)
+        + (
+            "".join(
+                f"<h4>第 {i} 轮</h4>" + render_model_output_html(text)
+                for i, text in enumerate(run.outputs, 1)
+            )
+            if len(run.outputs) > 1
+            else render_model_output_html(raw_output)
+        )
     )
 
 
