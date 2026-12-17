@@ -196,7 +196,7 @@ async def _investigate(
                     prepared, settings=settings, rule_catalog=catalog, run=run
                 )
         else:
-            # Explicit injection is also the offline adapter for archived PR 1 responses.
+            # Injected analyzers support offline replay of structured model responses.
             raw = await analyzer(prepared, settings=settings)
             if isinstance(raw, Investigation) or isinstance(raw, dict) and "coverage" in raw:
                 visual = Investigation.model_validate(raw)

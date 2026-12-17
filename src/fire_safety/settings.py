@@ -56,7 +56,7 @@ class Settings(BaseSettings):
 
     @property
     def qwen_configured(self) -> bool:
-        """Return whether the values needed by the future Qwen client are present."""
+        """Check for a configured base URL and API key."""
 
         return bool(self.qwen_base_url and self.qwen_api_key)
 

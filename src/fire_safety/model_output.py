@@ -1,12 +1,4 @@
-"""Run-scoped capture of the model's verbatim response text.
-
-The result page shows the raw completion unchanged, so a reader can tell a
-model that answered wrongly from one that answered faithfully and was rejected
-by the schema. Capture rides on a :class:`~contextvars.ContextVar` for the same
-reason :mod:`fire_safety.timing` does: the pipeline and the Qwen client return
-exactly what they always returned, and capturing is a no-op for every caller
-that never opened a :func:`capturing` block.
-"""
+"""Capture the latest response text in the current context. Run.outputs stores each round."""
 
 from __future__ import annotations
 

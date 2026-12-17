@@ -51,7 +51,7 @@ class PreparedImage:
 
     @property
     def qwen_bytes(self) -> bytes:
-        """Return the canonical payload for a future Qwen request."""
+        """Return the canonical payload for the model request."""
 
         return self.image_bytes
 
@@ -61,7 +61,7 @@ PixelBBox: TypeAlias = tuple[int, int, int, int]
 
 
 class InvalidBoundingBox(ValueError):
-    """Raised when a normalized bbox violates the MVP contract."""
+    """Raised when a normalized bbox violates the coordinate contract."""
 
 
 def prepare_image(

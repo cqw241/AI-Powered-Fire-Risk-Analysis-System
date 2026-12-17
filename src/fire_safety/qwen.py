@@ -1,4 +1,4 @@
-"""Compatibility API for callers that explicitly request the PR 1 visual contract."""
+"""Structured image analysis using the VisualInvestigation contract."""
 
 from openai import AsyncOpenAI
 

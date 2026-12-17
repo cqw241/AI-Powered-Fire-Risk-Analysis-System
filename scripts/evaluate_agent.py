@@ -1,4 +1,4 @@
-"""Explicit online evaluation of the PR2 frozen scenes. Outputs metrics, never photos."""
+"""Evaluate the frozen scenes online and emit per-scene metrics."""
 
 import argparse
 import asyncio
