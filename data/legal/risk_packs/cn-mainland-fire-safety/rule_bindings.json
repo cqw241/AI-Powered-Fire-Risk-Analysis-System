@@ -555,6 +555,90 @@
       "priority": 1,
       "relation": "direct",
       "missing_conditions": []
+    },
+    {
+      "binding_id": "RB-DETECTOR-GB40248-6.5.9",
+      "issue_code": "FIRE_DETECTOR_COVERED",
+      "clause_id": "GB40248-6.5.9",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "按 2027-04-01 实施的标准确认属于人员密集场所，探测器已投入使用。",
+        "核实封堵对探测的影响及是否处于落实安全措施的临时维修期。"
+      ]
+    },
+    {
+      "binding_id": "RB-DETECTOR-GB55036-2.0.9",
+      "issue_code": "FIRE_DETECTOR_COVERED",
+      "clause_id": "GB55036-2.0.9",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认设施已投入使用，核查检修状态并测试探测与报警功能。"
+      ]
+    },
+    {
+      "binding_id": "RB-CLOSER-GB55037-6.4.1",
+      "issue_code": "EGRESS_DOOR_CLOSER_DEFECT",
+      "clause_id": "GB55037-6.4.1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认门属于防火门、旅馆建筑客房疏散门或宿舍居室疏散门，核对工程适用要求。",
+        "现场测试门扇自动关闭功能，核实是否另有有效自闭装置。"
+      ]
+    },
+    {
+      "binding_id": "RB-PLAN-GB40248-6.4.2-j",
+      "issue_code": "EVACUATION_PLAN_OBSCURED_OR_DAMAGED",
+      "clause_id": "GB40248-6.4.2-j",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "按 2027-04-01 实施的标准确认属于公众聚集场所，核实该图的楼层指示用途、位置和关键信息可读性。"
+      ]
+    },
+    {
+      "binding_id": "RB-PLAN-GCMJZ-42-1",
+      "issue_code": "EVACUATION_PLAN_OBSCURED_OR_DAMAGED",
+      "clause_id": "GCMJZ-42-1",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于高层民用建筑，核查本层显著位置实际张贴及可见情况。"
+      ]
+    },
+    {
+      "binding_id": "RB-COOK-GLGD-20-1",
+      "issue_code": "COMBUSTIBLE_NEAR_COOKING_HEAT_SOURCE",
+      "clause_id": "GLGD-20-1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "核实属于单位用火且使用明火，检查可燃物属性、引燃条件及用火管理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-COOK-GB40248-6.8.3",
+      "issue_code": "COMBUSTIBLE_NEAR_COOKING_HEAT_SOURCE",
+      "clause_id": "GB40248-6.8.3",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "按 2027-04-01 实施的标准确认属于人员密集场所且烹饪热源为大功率用电设备。",
+        "核实材料可燃性，实测设备与可燃物的距离。"
+      ]
+    },
+    {
+      "binding_id": "RB-GREASE-GCMJZ-23-1",
+      "issue_code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+      "clause_id": "GCMJZ-23-1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于高层公共建筑内的餐饮场所，核实经营主体和积油部位是否属于排油烟罩设施。",
+        "检查实际清洗情况，管道的检查与清洗周期另查记录。"
+      ]
     }
   ]
 }

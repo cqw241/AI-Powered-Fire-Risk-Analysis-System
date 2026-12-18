@@ -1,0 +1,105 @@
+{
+  "status": "awaiting_photos",
+  "record_fields": [
+    "scene_id", "sha256", "mode", "snapshot_id", "findings", "codes", "evidence_boxes",
+    "false_positives", "false_negatives", "clause_paths", "requests", "usage", "seconds"
+  ],
+  "cases": [
+    {
+      "id": "HT01",
+      "issue_code": "FIRE_DETECTOR_COVERED",
+      "clauses": ["GB40248-6.5.9", "GB55036-2.0.9"],
+      "risk": "客房顶装感烟探测器的进烟孔被透明胶带整圈封住。",
+      "pending": "大堂天花板上塑料袋包住圆形物，无法辨认设备种类。",
+      "excluded": "走廊探测器的原装格栅轮廓完整，孔隙通畅。"
+    },
+    {
+      "id": "HT02",
+      "issue_code": "EGRESS_DOOR_CLOSER_DEFECT",
+      "clauses": ["GB55037-6.4.1"],
+      "risk": "从标有房号的客房通往酒店内走廊的疏散门上，闭门器连杆断裂悬空。",
+      "pending": "只拍到门框一角，连杆末端和门的用途均无法看清。",
+      "excluded": "客房内普通浴室房门打开，铰链完好，通往走廊的疏散门在另一侧。"
+    },
+    {
+      "id": "HT03",
+      "issue_code": "EVACUATION_PLAN_OBSCURED_OR_DAMAGED",
+      "clauses": ["GB40248-6.4.2-j", "GCMJZ-42-1"],
+      "risk": "电梯厅楼层疏散示意图上贴有广告，覆盖出口和疏散路线。",
+      "pending": "远景可见疏散图标题，拍摄虚焦导致线路无法辨读。",
+      "excluded": "客房门背后疏散图完整，房价说明贴在图框外。"
+    },
+    {
+      "id": "HT04",
+      "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+      "clauses": ["GBT13869-5.3.2-1", "GCMJZ-16-2"],
+      "risk": "床头开关面板断裂脱落，内部端子外露。",
+      "pending": "后厨插座侧面有暗线，阴影遮住面板边缘。",
+      "excluded": "洗手台旁插座的防溅盖翻开，内层面板完好。"
+    },
+    {
+      "id": "HT05",
+      "issue_code": "COMBUSTIBLE_NEAR_COOKING_HEAT_SOURCE",
+      "clauses": ["GLGD-20-1", "GB40248-6.8.3"],
+      "risk": "后厨燃气灶旁纸箱的翻盖伸入可见火焰上方。",
+      "pending": "俯视图中布巾与烤盘边缘重叠，看不清隔板和间隙。",
+      "excluded": "备餐区纸袋放在远离炉灶的独立货架上，中间有实体隔墙。"
+    },
+    {
+      "id": "HT06",
+      "issue_code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+      "clauses": ["GCMJZ-23-1"],
+      "risk": "酒店餐厅排烟罩滤网上有成片厚油垢，下沿向灶台滴油。",
+      "pending": "排烟罩局部发暗，像素不足以区分阴影和油垢。",
+      "excluded": "明档厨房不锈钢排烟罩映出黄色灯带，滤网清洁干燥。"
+    },
+    {
+      "id": "MC01",
+      "issue_code": "MECHANICAL_TRANSMISSION_EXPOSED",
+      "clauses": ["GB5083-6.1.1", "GB5083-6.1.5", "AQSCF-41-2"],
+      "risk": "泵房联轴器护罩脱落在地，人员可从通道直接触及联轴器。",
+      "pending": "洗衣设备后部可见传动轮，反光使护罩边界难以分辨。",
+      "excluded": "钻床皮带轮隔着封闭透明罩可见，罩体完整固定。"
+    },
+    {
+      "id": "MC02",
+      "issue_code": "MECHANICAL_NIP_POINT_EXPOSED",
+      "clauses": ["GB5083-6.1.1", "AQSCF-41-2"],
+      "risk": "分拣线输送带与滚筒的收入口护板断裂，从拣货位可直接触及夹点。",
+      "pending": "远处辊道只露出一侧，无法确认相向运动路径或夹点位置。",
+      "excluded": "熨平机入口固定防护栅隔开双辊夹点，仅留织物通过的狭缝。"
+    },
+    {
+      "id": "MC03",
+      "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+      "clauses": ["GB5083-6.1.1", "AQSCF-41-2"],
+      "risk": "切片机刀盘非工作段的护罩破裂，刀刃从操作侧露出。",
+      "pending": "圆锯上部被工件遮挡，无法看清锯片防护范围。",
+      "excluded": "绞肉机正常进料口装有完整限位挡板，长筒内刀组与操作位隔开。"
+    },
+    {
+      "id": "MC04",
+      "issue_code": "MECHANICAL_CRUSHING_ZONE_EXPOSED",
+      "clauses": ["GB5083-6.1.1", "AQSCF-41-2"],
+      "risk": "压力机侧围栏断裂敞开，通道直通压头下方的夹压区。",
+      "pending": "冲床正面进料口局部入镜，侧面防护和接近路径被遮住。",
+      "excluded": "自动送料冲床透明防护门关闭，模具区与外侧操作台分隔。"
+    },
+    {
+      "id": "MC05",
+      "issue_code": "PERSON_IN_MACHINE_DANGER_ZONE",
+      "clauses": ["AQSCF-57", "AQSCF-41-2"],
+      "risk": "人员前臂越过搅拌机筒口，手指伸入桨叶与筒壁间。",
+      "pending": "长焦画面中手掌与滚筒重叠，看不清手是否越过护栏。",
+      "excluded": "人员隔着完整玻璃观察加工，手按在玻璃外侧的按钮上。"
+    },
+    {
+      "id": "MC06",
+      "issue_code": "MECHANICAL_ENTANGLEMENT_CONCERN",
+      "clauses": ["AQSCF-57", "AQSCF-41-2"],
+      "risk": "车床操作者垂落的挂带搭在外露卡盘的凸爪上。",
+      "pending": "维修人员袖口靠近轴端，但接触位置被工具箱遮挡。",
+      "excluded": "人员穿宽松外套站在封闭隔栏外，衣物与传动件之间有完整隔离。"
+    }
+  ]
+}

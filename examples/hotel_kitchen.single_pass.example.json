@@ -1,0 +1,141 @@
+{
+  "scene_summary": "酒店后厨可见排烟罩、墙上插座及台式切片机。",
+  "coverage": "sufficient",
+  "retake": [],
+  "regions": [
+    {
+      "region_id": "R1",
+      "bbox_1000": [
+        65,
+        45,
+        550,
+        260
+      ]
+    },
+    {
+      "region_id": "R2",
+      "bbox_1000": [
+        660,
+        325,
+        745,
+        427
+      ]
+    },
+    {
+      "region_id": "R3",
+      "bbox_1000": [
+        540,
+        565,
+        850,
+        880
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "F1",
+      "title": "排烟罩滤网滴油",
+      "evidence": [
+        {
+          "evidence_id": "E1",
+          "view_id": "original",
+          "text": "滤网表面有成片厚油垢，下缘悬挂多滴油珠。",
+          "scope": "region",
+          "region_ids": [
+            "R1"
+          ],
+          "role": "basis"
+        },
+        {
+          "evidence_id": "E2",
+          "view_id": "original",
+          "text": "建筑高度、烟道内部状态及上次清洗时间未知。",
+          "scope": "scene",
+          "region_ids": [],
+          "role": "unknown"
+        }
+      ],
+      "verdict": "risk",
+      "rationale": "积油可能被灶火引燃，清洗记录影响管理责任核查。",
+      "risk_priority": "high",
+      "candidates": [
+        {
+          "issue_code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+          "evidence_ids": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    {
+      "finding_id": "F2",
+      "title": "墙面插座破裂",
+      "evidence": [
+        {
+          "evidence_id": "E3",
+          "view_id": "original",
+          "text": "插座面板右下角脱落，接线端子外露。",
+          "scope": "region",
+          "region_ids": [
+            "R2"
+          ],
+          "role": "basis"
+        },
+        {
+          "evidence_id": "E4",
+          "view_id": "original",
+          "text": "是否带电未知。",
+          "scope": "scene",
+          "region_ids": [],
+          "role": "unknown"
+        }
+      ],
+      "verdict": "risk",
+      "rationale": "接线端子失去遮护，使用时可能触电。",
+      "risk_priority": "high",
+      "candidates": [
+        {
+          "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+          "evidence_ids": [
+            "E3"
+          ]
+        }
+      ]
+    },
+    {
+      "finding_id": "F3",
+      "title": "切片机刀盘非工作段暴露",
+      "evidence": [
+        {
+          "evidence_id": "E5",
+          "view_id": "original",
+          "text": "刀盘上半圈护罩断裂，靠操作者一侧的非工作段刀刃可直接触及。",
+          "scope": "region",
+          "region_ids": [
+            "R3"
+          ],
+          "role": "basis"
+        },
+        {
+          "evidence_id": "E6",
+          "view_id": "original",
+          "text": "无法从静态图片确认刀盘是否旋转、设备是否隔离能源。",
+          "scope": "scene",
+          "region_ids": [],
+          "role": "unknown"
+        }
+      ],
+      "verdict": "risk",
+      "rationale": "护罩缺口超出正常进料开口，人员接近时可能割伤。",
+      "risk_priority": "high",
+      "candidates": [
+        {
+          "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+          "evidence_ids": [
+            "E5"
+          ]
+        }
+      ]
+    }
+  ]
+}

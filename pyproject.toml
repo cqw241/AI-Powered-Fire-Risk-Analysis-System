@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "fire-safety-ai"
 version = "0.1.0"
-description = "Visual fire and electrical risk analysis with evidence and regulatory references"
+description = "Visual fire, electrical and mechanical risk analysis with evidence and regulatory references"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [

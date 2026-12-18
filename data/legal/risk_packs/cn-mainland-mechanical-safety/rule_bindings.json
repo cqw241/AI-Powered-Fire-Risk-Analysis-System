@@ -1,0 +1,141 @@
+{
+  "bindings": [
+    {
+      "binding_id": "RB-DRIVE-GB5083-6.1.1",
+      "issue_code": "MECHANICAL_TRANSMISSION_EXPOSED",
+      "clause_id": "GB5083-6.1.1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认设备用途和类别属于本标准适用的生产设备，运行时该部位可触及且易致伤。",
+        "核查护罩、联锁、光幕等防护配置及有效性，区分必要工作开口和防护缺损。"
+      ]
+    },
+    {
+      "binding_id": "RB-DRIVE-GB5083-6.1.5",
+      "issue_code": "MECHANICAL_TRANSMISSION_EXPOSED",
+      "clause_id": "GB5083-6.1.5",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于本标准范围内的生产设备和外露危险部件，核查实际防护配置。",
+        "以作业人员操作位置所在平面为基准，实测危险部位高度是否在 2 m 之内。"
+      ]
+    },
+    {
+      "binding_id": "RB-DRIVE-AQSCF-41-2",
+      "issue_code": "MECHANICAL_TRANSMISSION_EXPOSED",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-NIP-GB5083-6.1.1",
+      "issue_code": "MECHANICAL_NIP_POINT_EXPOSED",
+      "clause_id": "GB5083-6.1.1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认设备用途和类别属于本标准适用的生产设备，运行时该部位可触及且易致伤。",
+        "核查护罩、联锁、光幕等防护配置及有效性，区分必要工作开口和防护缺损。"
+      ]
+    },
+    {
+      "binding_id": "RB-NIP-AQSCF-41-2",
+      "issue_code": "MECHANICAL_NIP_POINT_EXPOSED",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-CUT-GB5083-6.1.1",
+      "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+      "clause_id": "GB5083-6.1.1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认设备用途和类别属于本标准适用的生产设备，运行时该部位可触及且易致伤。",
+        "核查护罩、联锁、光幕等防护配置及有效性，区分必要工作开口和防护缺损。"
+      ]
+    },
+    {
+      "binding_id": "RB-CUT-AQSCF-41-2",
+      "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-PRESS-GB5083-6.1.1",
+      "issue_code": "MECHANICAL_CRUSHING_ZONE_EXPOSED",
+      "clause_id": "GB5083-6.1.1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认设备用途和类别属于本标准适用的生产设备，运行时该部位可触及且易致伤。",
+        "核查护罩、联锁、光幕等防护配置及有效性，区分必要工作开口和防护缺损。"
+      ]
+    },
+    {
+      "binding_id": "RB-PRESS-AQSCF-41-2",
+      "issue_code": "MECHANICAL_CRUSHING_ZONE_EXPOSED",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-PERSON-AQSCF-57",
+      "issue_code": "PERSON_IN_MACHINE_DANGER_ZONE",
+      "clause_id": "AQSCF-57",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认人员为正在作业的从业人员，核对岗位职责及适用的安全操作规程。",
+        "核实设备运行、停机检修、能量隔离及防护状态。"
+      ]
+    },
+    {
+      "binding_id": "RB-PERSON-AQSCF-41-2",
+      "issue_code": "PERSON_IN_MACHINE_DANGER_ZONE",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    },
+    {
+      "binding_id": "RB-ENTANGLE-AQSCF-57",
+      "issue_code": "MECHANICAL_ENTANGLEMENT_CONCERN",
+      "clause_id": "AQSCF-57",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认人员为正在作业的从业人员，核对岗位职责及适用的安全操作规程。",
+        "核实设备运行、停机检修、能量隔离及防护状态。"
+      ]
+    },
+    {
+      "binding_id": "RB-ENTANGLE-AQSCF-41-2",
+      "issue_code": "MECHANICAL_ENTANGLEMENT_CONCERN",
+      "clause_id": "AQSCF-41-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+      ]
+    }
+  ]
+}

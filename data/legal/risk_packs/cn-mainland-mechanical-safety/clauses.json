@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "catalog_id": "cn-mainland-mechanical-v1",
+  "clauses": [
+    {
+      "clause_id": "GB5083-6.1.1",
+      "source_name": "生产设备安全卫生设计总则 GB 5083-2023",
+      "source_code": "GB5083",
+      "clause_number": "6.1.1",
+      "clause_text": "生产设备运行时可能触及并易造成人身伤害的可动零部件应配置安全卫生防护装置。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=EF8DFA874E9A4FB6DD9966E1DABECF3C",
+      "engineering_note": "强制性国家标准，2025-01-01 实施。适用于生产设备设计，排除空中、水上交通工具、水上设施、电气设备及核能设备。结合设备用途、运行时触及路径和防护设计核查，工作开口本身不足以判定违规。"
+    },
+    {
+      "clause_id": "GB5083-6.1.5",
+      "source_name": "生产设备安全卫生设计总则 GB 5083-2023",
+      "source_code": "GB5083",
+      "clause_number": "6.1.5",
+      "clause_text": "以作业人员的操作位置所在平面为基准，凡高度在2 m之内的所有传动带、转轴、传动链、联轴节、带轮、齿轮、飞轮、链轮、电锯等外露危险零部件及危险部位，应设置安全卫生防护装置。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=EF8DFA874E9A4FB6DD9966E1DABECF3C",
+      "engineering_note": "强制性国家标准，2025-01-01 实施。适用于生产设备设计，排除空中、水上交通工具、水上设施、电气设备及核能设备。按操作位置所在平面实测，不能用图片坐标推算实际高度。"
+    },
+    {
+      "clause_id": "AQSCF-41-2",
+      "source_name": "中华人民共和国安全生产法",
+      "source_code": "AQSCF",
+      "clause_number": "第四十一条第二款",
+      "clause_text": "生产经营单位应当建立健全并落实生产安全事故隐患排查治理制度，采取技术、管理措施，及时发现并消除事故隐患。事故隐患排查治理情况应当如实记录，并通过职工大会或者职工代表大会、信息公示栏等方式向从业人员通报。其中，重大事故隐患排查治理情况应当及时向负有安全生产监督管理职责的部门和职工大会或者职工代表大会报告。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://flk.npc.gov.cn/detail?id=ff8081817a66b816017a7956b7db0ad4",
+      "engineering_note": "法律，2021 年修正，2021-09-01 施行。用于核查生产经营单位的现场治理责任。隐患等级、制度落实和记录情况须另查。"
+    },
+    {
+      "clause_id": "AQSCF-57",
+      "source_name": "中华人民共和国安全生产法",
+      "source_code": "AQSCF",
+      "clause_number": "第五十七条",
+      "clause_text": "从业人员在作业过程中，应当严格落实岗位安全责任，遵守本单位的安全生产规章制度和操作规程，服从管理，正确佩戴和使用劳动防护用品。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://flk.npc.gov.cn/detail?id=ff8081817a66b816017a7956b7db0ad4",
+      "engineering_note": "法律，2021 年修正，2021-09-01 施行。用于核查从业人员作业要求，需区分正常操作、停机检修等工况。"
+    }
+  ]
+}

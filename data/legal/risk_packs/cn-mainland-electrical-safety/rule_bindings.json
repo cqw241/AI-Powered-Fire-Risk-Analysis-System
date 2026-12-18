@@ -116,13 +116,13 @@
       ]
     },
     {
-      "binding_id": "RB-COMBUSTIBLE-ELECTRICAL-GBT13869-5.1.1-3",
+      "binding_id": "RB-COMBUSTIBLE-ELECTRICAL-GBT13869-5.1.1-2",
       "issue_code": "COMBUSTIBLE_NEAR_ELECTRICAL_EQUIPMENT",
-      "clause_id": "GBT13869-5.1.1-3",
+      "clause_id": "GBT13869-5.1.1-2",
       "priority": 2,
       "relation": "conditional",
       "missing_conditions": [
-        "需确认用电产品周边物品是否属于易燃、易爆或腐蚀性物品。"
+        "按 2027-02-01 实施的推荐性标准核查低压电气设备的安装环境及周边物品是否易燃、易爆或有腐蚀性。"
       ]
     },
     {
@@ -157,6 +157,26 @@
         "需确认所在建筑属于高层民用建筑。",
         "需确认充电位置属于公共门厅、疏散走道、楼梯间或安全出口区域。",
         "需确认充电对象属于电动自行车，且现场行为属于为电动自行车充电。"
+      ]
+    },
+    {
+      "binding_id": "RB-PANEL-GBT13869-5.3.2-1",
+      "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+      "clause_id": "GBT13869-5.3.2-1",
+      "priority": 1,
+      "relation": "conditional",
+      "missing_conditions": [
+        "按 2027-02-01 实施的推荐性标准核实设备是否属于低压范围及一般检查的适用阶段。"
+      ]
+    },
+    {
+      "binding_id": "RB-PANEL-GCMJZ-16-2",
+      "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+      "clause_id": "GCMJZ-16-2",
+      "priority": 2,
+      "relation": "conditional",
+      "missing_conditions": [
+        "确认属于高层民用建筑，核实设备管理责任、检查结论及维修情况。"
       ]
     }
   ]

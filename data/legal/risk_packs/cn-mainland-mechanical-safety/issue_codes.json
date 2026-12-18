@@ -1,0 +1,46 @@
+{
+  "issue_codes": [
+    {
+      "code": "MECHANICAL_TRANSMISSION_EXPOSED",
+      "display_name": "机械传动或旋转部件危险外露",
+      "definition": "可从作业位置接触外露皮带轮、链轮、齿轮、联轴器或传动轴等，如车床、钻床、洗衣机或泵组的传动部位。透过完整护罩可见不算外露。",
+      "default_priority": "high",
+      "default_action": "停止相关作业并隔离传动区，由专业人员停机、隔离并确认能量释放后修复或加装防护，验证无法接触危险部件后复机。"
+    },
+    {
+      "code": "MECHANICAL_NIP_POINT_EXPOSED",
+      "display_name": "辊轴及输送设备卷入夹点外露",
+      "definition": "输送带与滚筒、相向辊轴等形成可直接触及的卷入夹点，有清楚的入口及接近路径。仅见输送带不足以判定。",
+      "default_priority": "high",
+      "default_action": "停止送料并隔离夹点，由专业人员停机、隔离能量并防止回转，完善入口防护，验证防卷入措施后复机。"
+    },
+    {
+      "code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+      "display_name": "切割刀具危险部位外露",
+      "definition": "锯片、切片机刀盘、绞肉机刀组或砂轮等切削、磨削部位明显暴露且易接触。区分必要工作开口与非工作段防护破损。",
+      "default_priority": "high",
+      "default_action": "停止加工并隔离刀具区域，由专业人员停机、隔离能量并确认完全停转，修复护罩和送料防护，验证安全后复机。"
+    },
+    {
+      "code": "MECHANICAL_CRUSHING_ZONE_EXPOSED",
+      "display_name": "冲压及往复运动危险区防护异常",
+      "definition": "冲床、压力机、剪切设备等夹压或剪切行程内可直接进入，且防护明显缺损或危险区暴露。核实光幕、联锁等替代防护。",
+      "default_priority": "high",
+      "default_action": "停止相关作业并隔离危险区，由专业人员停机、隔离能量并可靠支撑可能下落的部件，修复并验证防护和联锁后复机。"
+    },
+    {
+      "code": "PERSON_IN_MACHINE_DANGER_ZONE",
+      "display_name": "人体进入机械危险区域",
+      "definition": "手部、手臂或身体明确伸入切割、卷入、夹压或冲压危险区，如伸入搅拌机叶片区。仅站在设备旁或隔着护罩不算进入。",
+      "default_priority": "high",
+      "default_action": "立即制止危险作业并隔离现场，由专业人员安全停机、隔离并确认危险能量已消除，按规程处置，验证人员撤离、防护恢复后复机。"
+    },
+    {
+      "code": "MECHANICAL_ENTANGLEMENT_CONCERN",
+      "display_name": "衣物及其他物品存在卷入危险",
+      "definition": "松散衣袖、长发、围巾或挂带等搭在外露旋转部件上或明显伸入卷入路径。仅穿宽松衣服不足以判定。",
+      "default_priority": "high",
+      "default_action": "立即停止相关作业并隔离危险区，禁止徒手拉扯缠绕物。由专业人员停机、隔离并确认危险能量已消除后处置，收束衣物和头发，验证防护后复机。"
+    }
+  ]
+}

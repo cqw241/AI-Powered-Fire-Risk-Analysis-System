@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_id": "cn-mainland-electrical-v1",
+  "catalog_id": "cn-mainland-electrical-v1.1",
   "clauses": [
     {
       "clause_id": "GB55024-6.2.6-1",
@@ -124,15 +124,15 @@
       "engineering_note": "可观察线路靠近高温部位、直接敷设在可燃物上、明敷线路明显缺少保护等状态；防火性能、耐火极限等技术指标需技术资料或现场检查。"
     },
     {
-      "clause_id": "GBT13869-5.1.1-3",
-      "source_name": "用电安全导则 GB/T 13869-2017",
+      "clause_id": "GBT13869-5.1.1-2",
+      "source_name": "用电安全导则 GB/T 13869-2026",
       "source_code": "GBT13869",
-      "clause_number": "5.1.1 第三项",
-      "clause_text": "一般条件下，用电产品的周围应留有足够的安全通道和工作空间，且不应堆放易燃、易爆和腐蚀性物品。",
+      "clause_number": "5.1.1 第二项",
+      "clause_text": "电气设备的周围留有足够的安全通道和工作空间，不堆放易燃、易爆和腐蚀性物品；",
       "effective": true,
-      "verified_at": "2026-08-13",
-      "verification_source": "business_review",
-      "engineering_note": "可观察用电产品周边易燃、易爆或腐蚀性物品的堆放和空间关系；物品属性无法由清晰标签或可靠上下文确认时，应保持未知。"
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=BE454A97C36FCB5C7DB8EE345EC9A6FF",
+      "engineering_note": "推荐性国家标准，2027-02-01 实施。适用于额定电压交流 1000 V 及以下、直流 1500 V 及以下的低压电气设备及其应用场景。用于安装环境核查，普通可燃物与易燃、易爆和腐蚀性物品应分别判断。"
     },
     {
       "clause_id": "GCMJZ-37-1",
@@ -144,6 +144,28 @@
       "verified_at": "2026-08-28",
       "verification_source": "中华人民共和国应急管理部官网（应急管理部令第5号）",
       "engineering_note": "与电动自行车室内充电视觉风险有明确关联，但适用本款必须同时确认建筑属于高层民用建筑，且充电位置属于公共门厅、疏散走道、楼梯间或安全出口。仅看到“室内充电”不能据此直接作出违反本款的结论。"
+    },
+    {
+      "clause_id": "GBT13869-5.3.2-1",
+      "source_name": "用电安全导则 GB/T 13869-2026",
+      "source_code": "GBT13869",
+      "clause_number": "5.3.2 一般检查内容第一项",
+      "clause_text": "电气设备的外观是否完好；",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=BE454A97C36FCB5C7DB8EE345EC9A6FF",
+      "engineering_note": "推荐性国家标准，2027-02-01 实施。适用于额定电压交流 1000 V 及以下、直流 1500 V 及以下的低压电气设备及其应用场景。一般检查项目。外观破损可见，带电情况、内部接线及绝缘状况须另查。"
+    },
+    {
+      "clause_id": "GCMJZ-16-2",
+      "source_name": "高层民用建筑消防安全管理规定",
+      "source_code": "GCMJZ",
+      "clause_number": "第十六条第二款",
+      "clause_text": "高层民用建筑业主、使用人或者消防服务单位，应当安排专业机构或者电工定期对管理区域内由其管理的电器设备及线路进行检查；对不符合安全要求的，应当及时维修、更换。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/202106/t20210621_405573.shtml",
+      "engineering_note": "部门规章，应急管理部令第5号，2021-08-01 施行。仅涉及高层民用建筑及相应管理义务。"
     }
   ]
 }

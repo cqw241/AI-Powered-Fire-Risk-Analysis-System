@@ -81,7 +81,7 @@ def replay():
     catalog = load_risk_pack_catalog()
     raw = pack_rows()
     codes = sorted(raw[0])
-    assert len(codes) == 33
+    assert len(codes) == 45
     for size in (1, 2):
         checked = 0
         for combo in combinations(codes, size):
@@ -113,6 +113,7 @@ def replay():
             counts[rules.status.value] += 1
     print("Archive", len(seen), dict(counts))
     assert len(seen) == 500 and counts["replayed"] == 498 and counts["findings"] == 640
+    assert counts["matched"] == 620 and counts["clauses"] == 1861
     assert counts["no_binding"] == 17 and counts["no_valid_issue_code"] == 3
 
 

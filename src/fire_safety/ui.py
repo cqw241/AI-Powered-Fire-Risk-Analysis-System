@@ -660,8 +660,9 @@ def _render_findings_html(result: AnalysisResult) -> str:
 
 def _render_status_html(result: AnalysisResult) -> str:
     if result.status == AnalysisStatus.NO_FINDINGS:
+        message = result.message or "当前图片可见范围内未发现明确的消防、电气或机械伤害风险。"
         body = (
-            f'<p class="banner-title">{_esc(result.message or "未发现明确消防风险。")}</p>'
+            f'<p class="banner-title">{_esc(message)}</p>'
             '<p class="banner-note">该结论仅基于图片可见内容，不代表现场全面合规。</p>'
         )
         return f'<div class="frs"><div class="banner banner-ok" role="status">{body}</div></div>'
@@ -946,16 +947,18 @@ def build_app(settings: Settings | None = None) -> gr.Blocks:
     # Gradio 6: theme and css are launch-time parameters; see launch_app.
     with gr.Blocks(
         analytics_enabled=False,
-        title="消防风险分析系统",
+        title="智消慧检 · 消防、电气与机械安全风险分析系统",
     ) as app:
         gr.HTML(_TOP_BANNER_HTML, elem_id="top_banner")
-        gr.Markdown("# **智消慧检**\n\n基于多模态人工智能的消防安全风险智能识别与辅助研判系统")
-        gr.Markdown(f"分析模型：{app_settings.qwen_model}")
+        gr.Markdown(
+            "# **智消慧检**\n\n基于多模态人工智能的消防、电气与机械安全风险识别及辅助研判系统"
+        )
+        gr.Markdown(f"分析模型：{app_settings.qwen_model}　·　内置规则适用基准：2027-04-01")
 
         with gr.Row():
             with gr.Column(scale=5, min_width=360):
                 image_input = gr.Image(
-                    label="上传消防场景图片",
+                    label="上传现场图片",
                     type="filepath",
                     sources=["upload", "clipboard"],
                     elem_id="source_image",
