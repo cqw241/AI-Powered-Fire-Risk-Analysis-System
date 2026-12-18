@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalog_id": "cn-mainland-fire-v1.2",
+  "catalog_id": "cn-mainland-fire-v1.3",
   "clauses": [
     {
       "clause_id": "XFF-16-1-2",
@@ -287,6 +287,61 @@
       "verified_at": "2026-08-26",
       "verification_source": "user_provided_standard_scan_and_official_publication",
       "engineering_note": "对已明确识别的灭火器，可观察其是否被货物遮挡、压住或明显妨碍取用。是否影响人员安全疏散以及有视线障碍时是否依法需要额外位置指示，应结合完整现场条件判断。"
+    },
+    {
+      "clause_id": "GB40248-6.5.9",
+      "source_name": "人员密集场所消防安全管理 GB 40248-2026",
+      "source_code": "GB40248",
+      "clause_number": "6.5.9",
+      "clause_text": "消防设施投入使用后，应保证其处于正常运行或工作状态，不应设置影响其正常使用的障碍物，不应擅自断电停运或带故障运行。需要维修时，应当严格履行内部审批程序，采取确保安全的有效措施，并在建筑入口等明显位置公告；维修完成后，应立即恢复到正常运行或工作状态。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DC538642332328DAEA083124EFAB1D65",
+      "engineering_note": "强制性国家标准，2027-04-01 实施，适用于人员密集场所的消防安全管理。核实探测器是否已投入使用及临时维修措施。"
+    },
+    {
+      "clause_id": "GB40248-6.4.2-j",
+      "source_name": "人员密集场所消防安全管理 GB 40248-2026",
+      "source_code": "GB40248",
+      "clause_number": "6.4.2 j）",
+      "clause_text": "公众聚集场所应在各楼层的明显位置设置安全疏散指示图，疏散指示图上应准确标明疏散路线、安全出口和疏散门、人员所在位置和必要的文字说明。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DC538642332328DAEA083124EFAB1D65",
+      "engineering_note": "强制性国家标准，2027-04-01 实施，适用于人员密集场所的消防安全管理。核查是否为楼层疏散指示图，区分局部遮挡和内容本身错误。"
+    },
+    {
+      "clause_id": "GCMJZ-42-1",
+      "source_name": "高层民用建筑消防安全管理规定",
+      "source_code": "GCMJZ",
+      "clause_number": "第四十二条第一款",
+      "clause_text": "高层民用建筑应当在每层的显著位置张贴安全疏散示意图，公共区域电子显示屏应当播放消防安全提示和消防安全知识。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/202106/t20210621_405573.shtml",
+      "engineering_note": "部门规章，应急管理部令第5号，2021-08-01 施行。核对楼层及张贴位置，不以照片取景范围推断未设置。"
+    },
+    {
+      "clause_id": "GB40248-6.8.3",
+      "source_name": "人员密集场所消防安全管理 GB 40248-2026",
+      "source_code": "GB40248",
+      "clause_number": "6.8.3",
+      "clause_text": "各种高温照明灯具、大功率用电设备距离可燃物应不小于0.5 m。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DC538642332328DAEA083124EFAB1D65",
+      "engineering_note": "强制性国家标准，2027-04-01 实施，适用于人员密集场所的消防安全管理。烹饪场景仅适用于符合条件的大功率用电设备，距离应现场实测。"
+    },
+    {
+      "clause_id": "GCMJZ-23-1",
+      "source_name": "高层民用建筑消防安全管理规定",
+      "source_code": "GCMJZ",
+      "clause_number": "第二十三条第一款",
+      "clause_text": "高层公共建筑内餐饮场所的经营单位应当及时对厨房灶具和排油烟罩设施进行清洗，排油烟管道每季度至少进行一次检查、清洗。",
+      "effective": true,
+      "verified_at": "2026-12-18",
+      "verification_source": "https://www.mem.gov.cn/gk/zfxxgkpt/fdzdgknr/gz11/202106/t20210621_405573.shtml",
+      "engineering_note": "部门规章，应急管理部令第5号，2021-08-01 施行。区分排油烟罩及时清洗与管道检查清洗周期，核查记录。"
     }
   ]
 }

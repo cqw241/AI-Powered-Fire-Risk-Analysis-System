@@ -54,7 +54,7 @@ def test_upload_change_clears_previous_analysis_outputs() -> None:
     image_input_id = next(
         component_id
         for component_id, component in components.items()
-        if getattr(component, "label", None) == "上传消防场景图片"
+        if getattr(component, "label", None) == "上传现场图片"
     )
     annotated_output_id = next(
         component_id
@@ -97,6 +97,6 @@ def test_analysis_controls_source_image_scan_animation() -> None:
         if 'classList.remove("frs-scanning")' in (dependency.get("js") or "")
     ]
 
-    assert source_image.label == "上传消防场景图片"
+    assert source_image.label == "上传现场图片"
     assert len(scan_start) == 1
     assert len(scan_stops) == 2

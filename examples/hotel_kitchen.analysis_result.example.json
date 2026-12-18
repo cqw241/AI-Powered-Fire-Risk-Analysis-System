@@ -1,0 +1,326 @@
+{
+  "schema_version": "4.0",
+  "mode": "single_pass",
+  "tools": [],
+  "snapshot_id": "cn-mainland-electrical-v1.1+cn-mainland-fire-v1.3+cn-mainland-mechanical-v1+cn-mainland-penalties-v1@sha256:064d997382b26c736596e970fa9ca8beeac9a60ca578f43308ebe799a10e7483",
+  "scene_summary": "酒店后厨可见排烟罩、墙上插座及台式切片机。",
+  "coverage": "sufficient",
+  "retake": [],
+  "status": "completed",
+  "findings": [
+    {
+      "status": "risk",
+      "finding_id": "F1",
+      "title": "排烟罩滤网滴油",
+      "risk_priority": "high",
+      "verdict": "risk",
+      "rationale": "积油可能被灶火引燃，清洗记录影响管理责任核查。",
+      "evidence": [
+        {
+          "evidence_id": "E1",
+          "view_id": "original",
+          "text": "滤网表面有成片厚油垢，下缘悬挂多滴油珠。",
+          "role": "basis",
+          "scope": "region",
+          "region_ids": [
+            "R1"
+          ],
+          "bboxes": [
+            [
+              65,
+              45,
+              550,
+              260
+            ]
+          ],
+          "location_status": "located",
+          "diagnostics": []
+        },
+        {
+          "evidence_id": "E2",
+          "view_id": "original",
+          "text": "建筑高度、烟道内部状态及上次清洗时间未知。",
+          "role": "unknown",
+          "scope": "scene",
+          "region_ids": [],
+          "bboxes": [],
+          "location_status": "scene",
+          "diagnostics": []
+        }
+      ],
+      "candidates": [
+        {
+          "issue_code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+          "evidence_ids": [
+            "E1"
+          ],
+          "status": "eligible",
+          "reason": "代码在目录内，依据引用有效"
+        }
+      ],
+      "rules": {
+        "suggested_issue_codes": [
+          "KITCHEN_EXHAUST_GREASE_ACCUMULATION"
+        ],
+        "clauses": [
+          {
+            "clause_id": "GCMJZ-23-1",
+            "source_name": "高层民用建筑消防安全管理规定",
+            "clause_number": "第二十三条第一款",
+            "clause_text": "高层公共建筑内餐饮场所的经营单位应当及时对厨房灶具和排油烟罩设施进行清洗，排油烟管道每季度至少进行一次检查、清洗。",
+            "paths": [
+              {
+                "issue_code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+                "display_name": "厨房排油烟设施明显积油",
+                "binding_id": "RB-GREASE-GCMJZ-23-1",
+                "relation": "conditional",
+                "missing_conditions": [
+                  "确认属于高层公共建筑内的餐饮场所，核实经营主体和积油部位是否属于排油烟罩设施。",
+                  "检查实际清洗情况，管道的检查与清洗周期另查记录。"
+                ],
+                "penalties": [],
+                "evidence_ids": [
+                  "E1"
+                ]
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "action_id": "default:KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+            "text": "暂停受影响灶位的用火，安排专业人员安全清洗排烟罩、滤网并检查烟道，核查清洗记录，验收合格后复用。",
+            "issue_codes": [
+              "KITCHEN_EXHAUST_GREASE_ACCUMULATION"
+            ]
+          }
+        ],
+        "status": "matched",
+        "warnings": []
+      }
+    },
+    {
+      "status": "risk",
+      "finding_id": "F2",
+      "title": "墙面插座破裂",
+      "risk_priority": "high",
+      "verdict": "risk",
+      "rationale": "接线端子失去遮护，使用时可能触电。",
+      "evidence": [
+        {
+          "evidence_id": "E3",
+          "view_id": "original",
+          "text": "插座面板右下角脱落，接线端子外露。",
+          "role": "basis",
+          "scope": "region",
+          "region_ids": [
+            "R2"
+          ],
+          "bboxes": [
+            [
+              660,
+              325,
+              745,
+              427
+            ]
+          ],
+          "location_status": "located",
+          "diagnostics": []
+        },
+        {
+          "evidence_id": "E4",
+          "view_id": "original",
+          "text": "是否带电未知。",
+          "role": "unknown",
+          "scope": "scene",
+          "region_ids": [],
+          "bboxes": [],
+          "location_status": "scene",
+          "diagnostics": []
+        }
+      ],
+      "candidates": [
+        {
+          "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+          "evidence_ids": [
+            "E3"
+          ],
+          "status": "eligible",
+          "reason": "代码在目录内，依据引用有效"
+        }
+      ],
+      "rules": {
+        "suggested_issue_codes": [
+          "SOCKET_OR_SWITCH_VISIBLE_DAMAGE"
+        ],
+        "clauses": [
+          {
+            "clause_id": "GBT13869-5.3.2-1",
+            "source_name": "用电安全导则 GB/T 13869-2026",
+            "clause_number": "5.3.2 一般检查内容第一项",
+            "clause_text": "电气设备的外观是否完好；",
+            "paths": [
+              {
+                "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+                "display_name": "插座或开关面板明显损坏",
+                "binding_id": "RB-PANEL-GBT13869-5.3.2-1",
+                "relation": "conditional",
+                "missing_conditions": [
+                  "按 2027-02-01 实施的推荐性标准核实设备是否属于低压范围及一般检查的适用阶段。"
+                ],
+                "penalties": [],
+                "evidence_ids": [
+                  "E3"
+                ]
+              }
+            ]
+          },
+          {
+            "clause_id": "GCMJZ-16-2",
+            "source_name": "高层民用建筑消防安全管理规定",
+            "clause_number": "第十六条第二款",
+            "clause_text": "高层民用建筑业主、使用人或者消防服务单位，应当安排专业机构或者电工定期对管理区域内由其管理的电器设备及线路进行检查；对不符合安全要求的，应当及时维修、更换。",
+            "paths": [
+              {
+                "issue_code": "SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+                "display_name": "插座或开关面板明显损坏",
+                "binding_id": "RB-PANEL-GCMJZ-16-2",
+                "relation": "conditional",
+                "missing_conditions": [
+                  "确认属于高层民用建筑，核实设备管理责任、检查结论及维修情况。"
+                ],
+                "penalties": [],
+                "evidence_ids": [
+                  "E3"
+                ]
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "action_id": "default:SOCKET_OR_SWITCH_VISIBLE_DAMAGE",
+            "text": "停止使用并隔离破损部位，禁止触碰，由专业电工断电验电后检修或更换，确认接线、绝缘和防护完好后恢复供电。",
+            "issue_codes": [
+              "SOCKET_OR_SWITCH_VISIBLE_DAMAGE"
+            ]
+          }
+        ],
+        "status": "matched",
+        "warnings": []
+      }
+    },
+    {
+      "status": "risk",
+      "finding_id": "F3",
+      "title": "切片机刀盘非工作段暴露",
+      "risk_priority": "high",
+      "verdict": "risk",
+      "rationale": "护罩缺口超出正常进料开口，人员接近时可能割伤。",
+      "evidence": [
+        {
+          "evidence_id": "E5",
+          "view_id": "original",
+          "text": "刀盘上半圈护罩断裂，靠操作者一侧的非工作段刀刃可直接触及。",
+          "role": "basis",
+          "scope": "region",
+          "region_ids": [
+            "R3"
+          ],
+          "bboxes": [
+            [
+              540,
+              565,
+              850,
+              880
+            ]
+          ],
+          "location_status": "located",
+          "diagnostics": []
+        },
+        {
+          "evidence_id": "E6",
+          "view_id": "original",
+          "text": "无法从静态图片确认刀盘是否旋转、设备是否隔离能源。",
+          "role": "unknown",
+          "scope": "scene",
+          "region_ids": [],
+          "bboxes": [],
+          "location_status": "scene",
+          "diagnostics": []
+        }
+      ],
+      "candidates": [
+        {
+          "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+          "evidence_ids": [
+            "E5"
+          ],
+          "status": "eligible",
+          "reason": "代码在目录内，依据引用有效"
+        }
+      ],
+      "rules": {
+        "suggested_issue_codes": [
+          "MECHANICAL_CUTTING_HAZARD_EXPOSED"
+        ],
+        "clauses": [
+          {
+            "clause_id": "GB5083-6.1.1",
+            "source_name": "生产设备安全卫生设计总则 GB 5083-2023",
+            "clause_number": "6.1.1",
+            "clause_text": "生产设备运行时可能触及并易造成人身伤害的可动零部件应配置安全卫生防护装置。",
+            "paths": [
+              {
+                "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+                "display_name": "切割刀具危险部位外露",
+                "binding_id": "RB-CUT-GB5083-6.1.1",
+                "relation": "conditional",
+                "missing_conditions": [
+                  "确认设备用途和类别属于本标准适用的生产设备，运行时该部位可触及且易致伤。",
+                  "核查护罩、联锁、光幕等防护配置及有效性，区分必要工作开口和防护缺损。"
+                ],
+                "penalties": [],
+                "evidence_ids": [
+                  "E5"
+                ]
+              }
+            ]
+          },
+          {
+            "clause_id": "AQSCF-41-2",
+            "source_name": "中华人民共和国安全生产法",
+            "clause_number": "第四十一条第二款",
+            "clause_text": "生产经营单位应当建立健全并落实生产安全事故隐患排查治理制度，采取技术、管理措施，及时发现并消除事故隐患。事故隐患排查治理情况应当如实记录，并通过职工大会或者职工代表大会、信息公示栏等方式向从业人员通报。其中，重大事故隐患排查治理情况应当及时向负有安全生产监督管理职责的部门和职工大会或者职工代表大会报告。",
+            "paths": [
+              {
+                "issue_code": "MECHANICAL_CUTTING_HAZARD_EXPOSED",
+                "display_name": "切割刀具危险部位外露",
+                "binding_id": "RB-CUT-AQSCF-41-2",
+                "relation": "conditional",
+                "missing_conditions": [
+                  "确认属于生产经营活动，结合实际工况核实事故隐患及单位已采取的防护和治理措施。"
+                ],
+                "penalties": [],
+                "evidence_ids": [
+                  "E5"
+                ]
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "action_id": "default:MECHANICAL_CUTTING_HAZARD_EXPOSED",
+            "text": "停止加工并隔离刀具区域，由专业人员停机、隔离能量并确认完全停转，修复护罩和送料防护，验证安全后复机。",
+            "issue_codes": [
+              "MECHANICAL_CUTTING_HAZARD_EXPOSED"
+            ]
+          }
+        ],
+        "status": "matched",
+        "warnings": []
+      }
+    }
+  ]
+}

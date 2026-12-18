@@ -137,7 +137,7 @@ async def _investigate(
             message = "请按补拍建议补充证据。" if retake else "请核实下列事项的判断依据。"
         else:
             status = AnalysisStatus.NO_FINDINGS
-            message = "当前图片可见范围内未发现明确的消防风险。"
+            message = "当前图片可见范围内未发现明确的消防、电气或机械伤害风险。"
         return AnalysisResult(
             status=status,
             message=message,

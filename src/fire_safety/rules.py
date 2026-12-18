@@ -22,7 +22,10 @@ from fire_safety.schemas import (
 )
 
 _PRIORITY_RANK = {RiskPriority.HIGH: 0, RiskPriority.MEDIUM: 1, RiskPriority.LOW: 2}
-_FALLBACK = "建议现场核验该现象，并优先消除图片中可见的火灾诱因、通行障碍或消防设施使用障碍。"
+_FALLBACK = (
+    "建议现场核验该风险。先让人员远离危险区域，保持疏散和消防设施取用通畅，"
+    "由专业人员排查火灾、电气或机械伤害风险，消除隐患并确认安全后再恢复使用。"
+)
 
 
 def _actions(definitions: Sequence[IssueCodeDefinition]) -> list[RecommendedAction]:

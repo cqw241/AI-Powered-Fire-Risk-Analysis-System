@@ -8,9 +8,9 @@
   "max_tokens": 8192,
   "timeout_seconds": 120,
   "response_format": "json_schema",
-  "prompt_sha256": "a50c6070b99cf262d88b3589d4272e513e725a1aaf2758b5029922aee6a78f47",
+  "prompt_sha256": "390e613e32c25a1f0381f1fbc1474da359229f3a3078b99132afc3343d4339f4",
   "schema_sha256": "dac62b764878901a33cb6a223aab980a484aaddbcb3c4503b8c8517f76aca435",
-  "snapshot_sha256": "0ca1cd588046957203f49664406954035db7d48c2121ea699e99b7537953729b",
+  "snapshot_sha256": "064d997382b26c736596e970fa9ca8beeac9a60ca578f43308ebe799a10e7483",
   "budget": {
     "max_pending_fraction": 0.25,
     "max_p95_seconds": 30,
@@ -286,5 +286,11 @@
   "archived_contract_3_0": {
     "prompt_sha256": "adc0ae8ed99f9240b24c663cd6248df17d3a5991e23d27c161365ce207b90e22",
     "schema_sha256": "b1c40e57e9a8be4675927545792d3c04aa7684cd7026949997d76693faa70955"
+  },
+  "archived_contract_4_0_33_codes": {
+    "prompt_sha256": "a50c6070b99cf262d88b3589d4272e513e725a1aaf2758b5029922aee6a78f47",
+    "schema_sha256": "dac62b764878901a33cb6a223aab980a484aaddbcb3c4503b8c8517f76aca435",
+    "snapshot_sha256": "0ca1cd588046957203f49664406954035db7d48c2121ea699e99b7537953729b",
+    "catalog_id": "cn-mainland-electrical-v1+cn-mainland-fire-v1.2+cn-mainland-penalties-v1"
   }
 }

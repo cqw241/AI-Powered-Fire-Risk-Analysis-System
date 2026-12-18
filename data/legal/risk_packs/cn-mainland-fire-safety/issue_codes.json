@@ -3,14 +3,14 @@
     {
       "code": "PASSAGE_OBSTRUCTED",
       "display_name": "人员通行路径受阻",
-      "definition": "画面中的人员通行路径被物体明显占用、堵塞或压缩；是否属于法定疏散通道或疏散走道由法规适用层另行判断。",
+      "definition": "画面中的人员通行路径被物体明显占用、堵塞或压缩，如酒店走廊的布草车或清洁车迫使行人绕行。通道法定用途待核实。",
       "default_priority": "high",
       "default_action": "清理影响人员通行的堆放物，恢复连续通行空间，并核实该区域的消防疏散用途。"
     },
     {
       "code": "EXIT_AREA_BLOCKED",
       "display_name": "出口区域被遮挡或堵塞",
-      "definition": "画面中的出口或门口通行区域被物体明显遮挡、堵塞或妨碍使用；是否属于法定安全出口由法规适用层另行判断。",
+      "definition": "出口或门口通行区域被行李、家具等明显堵塞或妨碍使用。是否属于法定安全出口待核实。",
       "default_priority": "high",
       "default_action": "移除出口周边的遮挡和堵塞物，保持门口及其前方通行区域可用，并核实该出口的消防用途。"
     },
@@ -66,7 +66,7 @@
     {
       "code": "FIRE_SHUTTER_OBSTRUCTED",
       "display_name": "防火卷帘运行区域受阻",
-      "definition": "已识别的防火卷帘下方或运行路径存在堆放物，明显可能影响卷帘使用。",
+      "definition": "已识别的防火卷帘下方或运行路径被餐车、货物等占用，明显可能妨碍下降。",
       "default_priority": "high",
       "default_action": "清理防火卷帘下方及运行路径内的堆放物，保持卷帘运行空间畅通。"
     },
@@ -101,7 +101,7 @@
     {
       "code": "FIRE_FACILITY_OBSCURED",
       "display_name": "消防设施或器材被遮挡",
-      "definition": "除消火栓、灭火器外，已识别的消防设施、器材或其标识被装修物或其他物体明显遮挡。",
+      "definition": "可明确识别的消防设施被装修物、布草等明显遮挡。消火栓、灭火器、探测器封堵、喷头及标识遮挡优先用专属代码。",
       "default_priority": "medium",
       "default_action": "移除消防设施、器材或其标识前的遮挡物，恢复可见和可操作状态。"
     },
@@ -115,7 +115,7 @@
     {
       "code": "OPEN_FLAME_VISIBLE",
       "display_name": "可见明火或热作业",
-      "definition": "画面中直接可见明火、火焰或焊接、切割等热作业行为。",
+      "definition": "可见明火或焊接、热切割等作业，结合环境判断引燃风险。正常受控烹饪火焰不单独报险。",
       "default_priority": "high",
       "default_action": "立即核实明火或热作业的现场安全条件，清理周边可燃物并落实必要防护。"
     },
@@ -136,7 +136,7 @@
     {
       "code": "MIXED_USE_SLEEPING_CONCERN",
       "display_name": "生产储存经营迹象与居住迹象同场出现",
-      "definition": "同一画面中同时出现居住/住宿迹象与生产、储存或经营活动迹象，形成混用消防安全关切；是否属于同一建筑及具体经营属性由法规适用层判断。",
+      "definition": "生产、储存或经营作业与住宿在同一区域混用，有明确空间关系。正常酒店客房配套物品不构成混用依据。",
       "default_priority": "high",
       "default_action": "核实生产、储存、经营与居住活动的空间关系和消防分隔要求。"
     },
@@ -150,7 +150,7 @@
     {
       "code": "SPRINKLER_OBSTRUCTED",
       "display_name": "洒水喷头周围存在明显遮挡",
-      "definition": "已明确识别的自动喷水灭火系统洒水喷头周围存在货物、装修构件、管线或其他物体明显遮挡，可能影响洒水效果。",
+      "definition": "已明确识别的洒水喷头周围有堆货、厨具、装修构件或管线等明显遮挡，可能影响洒水。排除单纯透视重叠。",
       "default_priority": "high",
       "default_action": "清理喷头周围可能影响洒水覆盖的障碍物，并由专业人员现场确认喷头布置、工作状态和有效覆盖范围。"
     },
@@ -160,6 +160,41 @@
       "definition": "已明确识别的消防设施上或附近的标识存在被物体遮挡、覆盖、明显破损或内容难以识别的可见状态；单张图片未拍到标识不视为标识缺失。",
       "default_priority": "medium",
       "default_action": "移除消防设施标识前的遮挡物，修复明显破损或难以识别的标识，并现场核对标识内容、颜色、符号和设置位置。"
+    },
+    {
+      "code": "FIRE_DETECTOR_COVERED",
+      "display_name": "火灾探测器被包裹或封堵",
+      "definition": "可辨认的感烟或感温探测器被塑料袋、胶带等包裹或封住感知部位。区分原装外壳、喷头和其他顶装设备。",
+      "default_priority": "high",
+      "default_action": "立即通知消防管理人员采取临时防护，由专业人员安全解除封堵并测试探测与报警功能，确认正常后恢复使用。"
+    },
+    {
+      "code": "EGRESS_DOOR_CLOSER_DEFECT",
+      "display_name": "疏散门闭门装置明显损坏",
+      "definition": "旅馆客房疏散门、防火门等可辨认的闭门器脱落、连杆断开或明显损坏。仅见普通门开启或未拍到闭门器不足以判定。",
+      "default_priority": "high",
+      "default_action": "保持疏散路径畅通，安排专业人员检查并修复闭门装置，测试门扇能否自行完全关闭及正常开启后再恢复使用。"
+    },
+    {
+      "code": "EVACUATION_PLAN_OBSCURED_OR_DAMAGED",
+      "display_name": "疏散示意图被遮挡或损坏",
+      "definition": "可辨认的疏散示意图被覆盖或严重破损，影响路线、出口等关键信息辨读。区分拍摄模糊和疏散指示灯。",
+      "default_priority": "medium",
+      "default_action": "移除遮挡，由消防管理人员补换与楼层布局相符的疏散示意图，核对当前位置、路线和出口并确认清晰可读。"
+    },
+    {
+      "code": "COMBUSTIBLE_NEAR_COOKING_HEAT_SOURCE",
+      "display_name": "炉灶及烹饪热源附近堆放可燃物",
+      "definition": "纸箱、布料、塑料包装等贴靠灶眼、覆盖烹饪热源或伸入火焰范围，存在引燃路径。仅同处厨房不足以判定。",
+      "default_priority": "high",
+      "default_action": "安全停止相关加热作业，待热源隔离、冷却后移走可燃物，由厨房负责人检查热源周围的防火间隔和隔热措施，确认安全后复用。"
+    },
+    {
+      "code": "KITCHEN_EXHAUST_GREASE_ACCUMULATION",
+      "display_name": "厨房排油烟设施明显积油",
+      "definition": "可辨认的厨房排烟罩、滤网等有厚重油垢、大面积积油或滴油。区分阴影和金属反光，不推断清洗周期。",
+      "default_priority": "high",
+      "default_action": "暂停受影响灶位的用火，安排专业人员安全清洗排烟罩、滤网并检查烟道，核查清洗记录，验收合格后复用。"
     }
   ]
 }

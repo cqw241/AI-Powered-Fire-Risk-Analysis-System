@@ -314,7 +314,7 @@ def _build_request(
     reference = catalog_reference(catalog)
     run.prompt_sha256 = sha256((prompt + "\n" + reference).encode()).hexdigest()
     content = [
-        {"type": "text", "text": "分析这张消防场景图片。"},
+        {"type": "text", "text": "调查这张现场图片中的消防、电气和机械伤害风险。"},
         image_part(_image_data_url(image), settings),
     ]
     if run.focus:

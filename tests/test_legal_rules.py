@@ -17,13 +17,14 @@ def test_runtime_catalog_is_loaded_from_the_enabled_risk_packs() -> None:
         len(catalog.clauses),
     )
     assert catalog.catalog_id == (
-        "cn-mainland-electrical-v1+cn-mainland-fire-v1.2+cn-mainland-penalties-v1"
+        "cn-mainland-electrical-v1.1+cn-mainland-fire-v1.3+"
+        "cn-mainland-mechanical-v1+cn-mainland-penalties-v1"
     )
     assert counts == (
-        33,
-        70,
+        45,
+        93,
         13,
-        49,
+        60,
     )
     clause_ids = {item.clause_id for item in catalog.clauses}
     issue_codes = {item.code for item in catalog.issue_codes}
@@ -61,7 +62,7 @@ def test_electrical_rules_are_owned_by_the_electrical_pack() -> None:
     fire_codes = {item["code"] for item in entries(fire_dir, "issue_codes")}
     assert "ELECTRICAL_WIRING_VISIBLE_HAZARD" in electrical_codes
     assert "SUSPECTED_COMBUSTIBLE_NEAR_ELECTRICAL_PRODUCT" not in electrical_codes
-    assert {"XFF-27-2", "GB55037-10.2.3", "GBT13869-5.1.1-3"} <= electrical_clauses
+    assert {"XFF-27-2", "GB55037-10.2.3", "GBT13869-5.1.1-2"} <= electrical_clauses
     assert "ELECTRICAL_WIRING_VISIBLE_HAZARD" not in fire_codes
     assert "SUSPECTED_COMBUSTIBLE_NEAR_ELECTRICAL_PRODUCT" not in fire_codes
 
