@@ -57,22 +57,6 @@ class CandidateRef(VisualModel):
     evidence_ids: list[NonEmptyStr]
 
 
-class ObservedFinding(VisualModel):
-    finding_id: NonEmptyStr
-    title: NonEmptyStr
-    evidence: Annotated[list[Observation], Field(min_length=1)]
-    verdict: FindingStatus
-    rationale: NonEmptyStr
-    risk_priority: RiskPriority | None
-    candidates: list[CandidateRef]
-
-    @model_validator(mode="after")
-    def priority_for_risks(self) -> ObservedFinding:
-        if (self.verdict == FindingStatus.RISK) != (self.risk_priority is not None):
-            raise ValueError("仅成立的风险需要优先级")
-        return self
-
-
 class OpenFinding(VisualModel):
     """A visual finding produced before consulting the professional catalog."""
 
@@ -90,6 +74,10 @@ class OpenFinding(VisualModel):
         return self
 
 
+class ObservedFinding(OpenFinding):
+    candidates: list[CandidateRef]
+
+
 class ObservedRegion(VisualModel):
     region_id: NonEmptyStr
     # Geometry is checked separately so a bad box cannot erase a textual finding.
@@ -101,27 +89,6 @@ class ObservedRegion(VisualModel):
         if isinstance(value, list) and all(type(coord) is int for coord in value):
             return value
         return []
-
-
-class Investigation(VisualModel):
-    scene_summary: NonEmptyStr
-    coverage: Literal["sufficient", "partial", "unreadable"]
-    retake: list[NonEmptyStr]
-    regions: list[ObservedRegion]
-    findings: list[ObservedFinding]
-
-    @model_validator(mode="after")
-    def unique_identities(self) -> Investigation:
-        if len({f.finding_id for f in self.findings}) != len(self.findings):
-            raise ValueError("重复的 finding_id")
-        ids = [e.evidence_id for f in self.findings for e in f.evidence]
-        if len(set(ids)) != len(ids):
-            raise ValueError("重复的 evidence_id")
-        for finding in self.findings:
-            codes = [c.issue_code for c in finding.candidates]
-            if len(set(codes)) != len(codes):
-                raise ValueError("同一发现包含重复的候选代码")
-        return self
 
 
 class OpenInvestigation(VisualModel):
@@ -140,6 +107,18 @@ class OpenInvestigation(VisualModel):
         ids = [e.evidence_id for f in self.findings for e in f.evidence]
         if len(set(ids)) != len(ids):
             raise ValueError("重复的 evidence_id")
+        return self
+
+
+class Investigation(OpenInvestigation):
+    findings: list[ObservedFinding]
+
+    @model_validator(mode="after")
+    def unique_codes(self) -> Investigation:
+        for finding in self.findings:
+            codes = [c.issue_code for c in finding.candidates]
+            if len(set(codes)) != len(codes):
+                raise ValueError("同一发现包含重复的候选代码")
         return self
 
 

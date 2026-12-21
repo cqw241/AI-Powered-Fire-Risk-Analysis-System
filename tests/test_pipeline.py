@@ -3,7 +3,7 @@ import json
 from copy import deepcopy
 
 import pytest
-from test_f03_qwen import (
+from model_fakes import (
     FakeClient,
     FakeCompletions,
     configured_settings,

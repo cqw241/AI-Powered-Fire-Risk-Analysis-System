@@ -5,7 +5,7 @@ import json
 
 import jsonschema
 import pytest
-from test_f03_qwen import FakeClient, FakeCompletions, configured_settings, prepared_image
+from model_fakes import FakeClient, FakeCompletions, configured_settings, prepared_image
 
 from fire_safety import PROJECT_ROOT, models
 from fire_safety.pipeline import analyze

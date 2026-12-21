@@ -5,7 +5,7 @@ from fire_safety.settings import Settings
 from fire_safety.ui import _render_top_banner_html, build_app, render_loading_html
 
 
-def test_f01_builds_gradio_app() -> None:
+def test_builds_gradio_app() -> None:
     app = build_app()
 
     assert app is not None
@@ -33,6 +33,7 @@ def test_launch_app_adds_localhost_to_proxy_bypass(monkeypatch) -> None:
 
 def test_loading_state_follows_real_events() -> None:
     from fire_safety.events import RunEvent
+
     loading = render_loading_html(RunEvent("test", 1, None, "request_started", 15000))
     assert "等待响应" in loading
     assert "正在匹配法规" not in loading

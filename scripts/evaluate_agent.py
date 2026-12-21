@@ -8,7 +8,7 @@ from hashlib import sha256
 from fire_safety import PROJECT_ROOT
 from fire_safety.events import Run
 from fire_safety.pipeline import analyze
-from fire_safety.providers import select_protocol
+from fire_safety.providers import select_capability
 from fire_safety.risk_packs import load_risk_pack_catalog
 from fire_safety.settings import get_settings
 
@@ -42,7 +42,7 @@ async def evaluate(modes, dev, focus):
             )
         }
     )
-    if "C" in modes and select_protocol(settings) == "off":
+    if "C" in modes and select_capability(settings).protocol == "off":
         raise ValueError("Mode C requires a verified or explicitly configured tool protocol")
     catalog = load_risk_pack_catalog()
     assert sha256(catalog.model_dump_json().encode()).hexdigest() == spec["snapshot_sha256"]
@@ -110,6 +110,7 @@ async def evaluate(modes, dev, focus):
                         usage=usage,
                         seconds=run.events[-1].elapsed_ms / 1000,
                         tools=[t.tool for t in run.tools],
+                        phases=[a.get("phase") for a in run.attempts],
                         error=run.review_error
                         or (result.failure.reason if result.failure else None),
                     ),
