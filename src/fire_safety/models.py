@@ -18,7 +18,7 @@ from httpx import HTTPError
 from openai import APIStatusError, APITimeoutError, AsyncOpenAI, OpenAIError
 from pydantic import ValidationError
 
-from fire_safety import PROJECT_ROOT
+from fire_safety import RESOURCE_ROOT
 from fire_safety.events import Run
 from fire_safety.image import PreparedImage
 from fire_safety.providers import Protocol, image_part, request_options
@@ -36,12 +36,12 @@ from fire_safety.schemas import (
     ToolRequest,
     ToolResult,
 )
-from fire_safety.settings import Settings, get_settings
+from fire_safety.settings import Settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
 
-PROMPT_PATH = PROJECT_ROOT / "prompts" / "open_investigation.md"
-CLASSIFICATION_PROMPT_PATH = PROJECT_ROOT / "prompts" / "classify_findings.md"
-SINGLE_PASS_PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
+PROMPT_PATH = RESOURCE_ROOT / "prompts" / "open_investigation.md"
+CLASSIFICATION_PROMPT_PATH = RESOURCE_ROOT / "prompts" / "classify_findings.md"
+SINGLE_PASS_PROMPT_PATH = RESOURCE_ROOT / "prompts" / "single_pass.md"
 
 
 class ModelError(RuntimeError):
@@ -63,12 +63,6 @@ class ModelRequestError(ModelError):
 
 class InvalidModelOutputError(ModelError):
     """Raised when a provider response cannot satisfy the visual schema."""
-
-
-# Compatibility for clients importing the original exception names.
-QwenError = ModelError
-QwenConfigurationError = ModelConfigurationError
-QwenRequestError = ModelRequestError
 
 
 def build_visual_prompt(prompt_path: str | Path = PROMPT_PATH) -> str:
@@ -309,9 +303,7 @@ def _build_request(
     prompt = (
         build_classification_prompt()
         if phase == "classify"
-        else build_visual_prompt(
-            SINGLE_PASS_PROMPT_PATH if phase == "combined" else PROMPT_PATH
-        )
+        else build_visual_prompt(SINGLE_PASS_PROMPT_PATH if phase == "combined" else PROMPT_PATH)
     )
     tools = []
     if protocol != "off":
@@ -342,11 +334,7 @@ def _build_request(
                 else (
                     "agent_turn"
                     if contract is AgentTurn
-                    else (
-                        "open_investigation"
-                        if contract is OpenInvestigation
-                        else "single_pass"
-                    )
+                    else ("open_investigation" if contract is OpenInvestigation else "single_pass")
                 )
             ),
             "strict": True,
@@ -384,8 +372,7 @@ def _build_request(
         additions.append(
             {
                 "type": "text",
-                "text": "开放调查结果（供专业复核与分类）：\n"
-                + open_report.model_dump_json(),
+                "text": "开放调查结果（供专业复核与分类）：\n" + open_report.model_dump_json(),
             }
         )
     if reference:
@@ -408,7 +395,7 @@ def _build_request(
 
 
 async def _complete(
-    request: dict[str, Any], settings: Settings, run: Run, client: AsyncOpenAI | None
+    request: dict[str, Any], settings: Settings, run: Run, client: AsyncOpenAI | None, phase: str
 ) -> tuple[str, dict[int, dict]]:
     parts: list[str] = []
     calls: dict[int, dict] = {}
@@ -431,7 +418,7 @@ async def _complete(
                     attempt_id=run.attempt_id,
                     prompt_sha256=run.prompt_sha256,
                     schema_sha256=run.schema_sha256,
-                    phase=run.current_phase,
+                    phase=phase,
                     response_format=fmt,
                     max_tokens=settings.qwen_max_tokens,
                 )
@@ -525,7 +512,6 @@ async def request_turn(
     open_report: OpenInvestigation | None = None,
 ) -> Turn:
     """One transport attempt. Only the agent decides whether to request another."""
-    run.current_phase = phase
     with stage("模型请求"):
         request = _build_request(
             image,
@@ -538,7 +524,7 @@ async def request_turn(
             phase=phase,
             open_report=open_report,
         )
-        content, calls = await _complete(request, settings, run, client)
+        content, calls = await _complete(request, settings, run, client, phase)
     with stage(POST_MODEL_STAGE):
         used = run.attempts[-1].get("completion_tokens")
         if type(used) is int and used > settings.qwen_max_tokens:
@@ -569,30 +555,6 @@ async def request_turn(
             raise InvalidModelOutputError(
                 "模型返回的结构化结果无效", reason="schema_validation_failed"
             ) from exc
-
-
-async def request_investigation(
-    image: PreparedImage,
-    *,
-    settings: Settings | None = None,
-    client: AsyncOpenAI | None = None,
-    rule_catalog: RuleCatalog | None = None,
-    run: Run | None = None,
-) -> Investigation:
-    """Direct one-request API retained for callers that inject their own client."""
-    turn = await request_turn(
-        image,
-        settings=settings or get_settings(),
-        rule_catalog=rule_catalog,
-        run=run or Run(),
-        history=[],
-        protocol="off",
-        remaining_crops=0,
-        client=client,
-        phase="combined",
-    )
-    assert turn.report is not None
-    return turn.report
 
 
 CROP_TOOL = {

@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import httpx
 import jsonschema
 import pytest
+from model_fakes import FakeClient, FakeCompletions, configured_settings, prepared_image
 from openai import BadRequestError
-from test_f03_qwen import FakeClient, FakeCompletions, configured_settings, prepared_image
 
 from fire_safety import PROJECT_ROOT, models, pipeline, ui
 from fire_safety.events import Run

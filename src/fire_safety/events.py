@@ -35,14 +35,16 @@ class Run:
     response_sha256: str | None = None
     finish_reason: str | None = None
     failure: Failure | None = None
-    mode: str = "single_pass"
     focus: str | None = None
     protocol: str = "off"
-    current_phase: str = "open"
     attempts: list[dict] = field(default_factory=list)
     tools: list[ToolResult] = field(default_factory=list)
     review_error: str | None = None
     outputs: list[str] = field(default_factory=list, repr=False)
+
+    @property
+    def mode(self) -> str:
+        return "single_pass" if self.protocol == "off" else "agent"
 
     @property
     def finished(self) -> bool:

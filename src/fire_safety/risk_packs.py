@@ -15,10 +15,10 @@ from pydantic import (
     ValidationError,
 )
 
-from fire_safety import PROJECT_ROOT
+from fire_safety import RESOURCE_ROOT
 from fire_safety.schemas import LegalRelation, NonEmptyStr, RiskPriority
 
-LEGAL_DATA_DIR = PROJECT_ROOT / "data" / "legal"
+LEGAL_DATA_DIR = RESOURCE_ROOT / "data" / "legal"
 RISK_PACKS_DIR = LEGAL_DATA_DIR / "risk_packs"
 MANIFEST_FILENAME = "manifest.json"
 ISSUE_CODES_FILENAME = "issue_codes.json"

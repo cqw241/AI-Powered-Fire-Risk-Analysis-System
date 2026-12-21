@@ -9,14 +9,21 @@ description = "Visual fire, electrical and mechanical risk analysis with evidenc
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "gradio==6.22.0",
+    "httpx>=0.27,<1",
     "openai>=1.0,<2",
     "pydantic>=2,<3",
     "pydantic-settings>=2,<3",
     "pillow>=10,<12",
 ]
 
+[project.optional-dependencies]
+ui = ["gradio==6.22.0"]
+
+[tool.uv]
+default-groups = ["dev", "ui"]
+
 [dependency-groups]
+ui = ["gradio==6.22.0"]
 dev = [
     "pytest>=8,<9",
     "ruff>=0.8,<1",
@@ -25,6 +32,11 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fire_safety"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"prompts" = "fire_safety/resources/prompts"
+"src/fire_safety/assets" = "fire_safety/resources/assets"
+"data/legal/risk_packs" = "fire_safety/resources/data/legal/risk_packs"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,191 +1,39 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
-from io import BytesIO
-from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
 import pytest
+from model_fakes import (
+    FakeClient,
+    FakeCompletions,
+    configured_settings,
+    direct_request,
+    prepared_image,
+    valid_response_json,
+)
 from openai import APIConnectionError, AsyncOpenAI
-from PIL import Image
 from pydantic import ValidationError
 
-from fire_safety import PROJECT_ROOT
-from fire_safety.image import PreparedImage, prepare_image
 from fire_safety.models import (
     InvalidModelOutputError,
-    QwenConfigurationError,
-    QwenRequestError,
+    ModelConfigurationError,
+    ModelRequestError,
     build_visual_prompt,
     catalog_reference,
-    request_investigation,
 )
 from fire_safety.risk_packs import IssueCodeDefinition, RuleCatalog
 from fire_safety.schemas import Investigation
 from fire_safety.settings import Settings
 
 
-def prepared_image() -> PreparedImage:
-    output = BytesIO()
-    Image.new("RGB", (20, 10), color=(30, 60, 90)).save(output, format="PNG")
-    return prepare_image(output.getvalue())
-
-
-def valid_response_json() -> str:
-    return (PROJECT_ROOT / "examples/single_pass.example.json").read_text(encoding="utf8")
-
-
-DEFAULT_RESPONSE = object()
-DEFAULT_USAGE = object()
-
-
-class FakeChunkStream:
-    """Async chunk stream: content pieces first, then one usage-only frame."""
-
-    def __init__(self, contents: list[str], usage: Any = None):
-        self._contents = contents
-        self._usage = usage
-
-    def __aiter__(self) -> Any:
-        return self._iterate()
-
-    async def _iterate(self) -> Any:
-        for text in self._contents:
-            yield SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content=text))],
-                usage=None,
-            )
-        yield SimpleNamespace(
-            choices=[SimpleNamespace(delta=SimpleNamespace(content=None), finish_reason="stop")],
-            usage=None,
-        )
-        if self._usage is not None:
-            yield SimpleNamespace(choices=[], usage=self._usage)
-
-
-class FakeCompletions:
-    def __init__(
-        self,
-        *,
-        content: Any = DEFAULT_RESPONSE,
-        error: Exception | None = None,
-        usage: Any = DEFAULT_USAGE,
-        responses: list[Any] | None = None,
-    ):
-        self.content = valid_response_json() if content is DEFAULT_RESPONSE else content
-        self.error = error
-        self.usage = (
-            SimpleNamespace(completion_tokens=100, prompt_tokens=300)
-            if usage is DEFAULT_USAGE
-            else usage
-        )
-        self.calls: list[dict[str, Any]] = []
-        self._source: dict[str, Any] | None = None
-        self.responses = responses
-
-    async def create(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-        if self.error is not None:
-            raise self.error
-        scripted = self.responses[len(self.calls) - 1] if self.responses is not None else None
-        content = (
-            scripted
-            if isinstance(scripted, str)
-            else json.dumps(scripted, ensure_ascii=False)
-            if scripted is not None
-            else self._response_for(kwargs)
-        )
-        return FakeChunkStream(self._chunks(content), self.usage)
-
-    def _response_for(self, request: dict[str, Any]) -> Any:
-        name = request.get("response_format", {}).get("json_schema", {}).get("name")
-        try:
-            payload = json.loads(self.content) if isinstance(self.content, str) else self.content
-        except json.JSONDecodeError:
-            return self.content
-        if name in {"open_investigation", "agent_turn"}:
-            source = (
-                payload.get("report")
-                if isinstance(payload, dict) and "requests" in payload
-                else payload
-            )
-            if isinstance(source, dict) and "findings" in source:
-                self._source = source
-                opened = {**source, "findings": []}
-                for finding in source["findings"]:
-                    opened["findings"].append(
-                        {key: value for key, value in finding.items() if key != "candidates"}
-                    )
-                if isinstance(payload, dict) and "requests" in payload:
-                    return json.dumps(
-                        {"requests": payload["requests"], "report": opened}, ensure_ascii=False
-                    )
-                return json.dumps(opened, ensure_ascii=False)
-        if name == "classification" and self._source is not None:
-            return json.dumps(
-                {
-                    "classifications": [
-                        {
-                            "finding_id": finding["finding_id"],
-                            "candidates": finding.get("candidates", []),
-                        }
-                        for finding in self._source["findings"]
-                    ],
-                    "additional_regions": [],
-                    "additional_findings": [],
-                },
-                ensure_ascii=False,
-            )
-        return self.content
-
-    def _chunks(self, content: Any = None) -> list[str]:
-        """Split the payload in two so tests exercise stream reassembly."""
-        content = self.content if content is None else content
-        if not isinstance(content, str) or not content:
-            return []
-        middle = len(content) // 2
-        return [content[:middle], content[middle:]]
-
-
-class FakeClient:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *args):
-        pass
-
-    def __init__(self, completions: FakeCompletions):
-        self.chat = SimpleNamespace(completions=completions)
-
-
-def configured_settings() -> Settings:
-    return Settings(
-        _env_file=None,
-        agent_protocol="off",
-        qwen_base_url="https://qwen.example/v1",
-        qwen_api_key="test-key",
-        qwen_model="qwen-test-model",
-        qwen_provider="dashscope",
-        qwen_max_pixels=4_194_304,
-        qwen_reasoning_effort="low",
-        qwen_temperature=0.1,
-    )
-
-
 def run_analysis(
-    completions: FakeCompletions,
-    *,
-    settings: Settings | None = None,
+    completions: FakeCompletions, *, settings: Settings | None = None
 ) -> Investigation:
     client = cast(AsyncOpenAI, FakeClient(completions))
-    return asyncio.run(
-        request_investigation(
-            prepared_image(), settings=settings or configured_settings(), client=client
-        )
-    )
+    return direct_request(prepared_image(), settings=settings, client=client)
 
 
 def test_investigation_instructions_are_independent_of_catalog() -> None:
@@ -219,14 +67,12 @@ def test_prompt_uses_the_injected_rule_catalog() -> None:
     assert "`PASSAGE_OBSTRUCTED`" not in prompt
 
 
-def test_request_investigation_sends_one_strict_structured_request() -> None:
+def test_request_turn_sends_one_strict_structured_request() -> None:
     completions = FakeCompletions()
     image = prepared_image()
     client = cast(AsyncOpenAI, FakeClient(completions))
 
-    result = asyncio.run(
-        request_investigation(image, settings=configured_settings(), client=client)
-    )
+    result = direct_request(image, settings=configured_settings(), client=client)
 
     assert result.findings[0].finding_id == "F1"
     assert len(completions.calls) == 1
@@ -350,13 +196,11 @@ def test_missing_configuration_fails_before_request() -> None:
     completions = FakeCompletions()
     client = cast(AsyncOpenAI, FakeClient(completions))
 
-    with pytest.raises(QwenConfigurationError) as error:
-        asyncio.run(
-            request_investigation(
-                prepared_image(),
-                settings=Settings(qwen_base_url=None, qwen_api_key=None, _env_file=None),
-                client=client,
-            )
+    with pytest.raises(ModelConfigurationError) as error:
+        direct_request(
+            prepared_image(),
+            settings=Settings(qwen_base_url=None, qwen_api_key=None, _env_file=None),
+            client=client,
         )
 
     assert error.value.reason == "missing_qwen_configuration"
@@ -367,7 +211,7 @@ def test_provider_error_is_not_retried() -> None:
     request = httpx.Request("POST", "https://qwen.example/v1/chat/completions")
     completions = FakeCompletions(error=APIConnectionError(request=request))
 
-    with pytest.raises(QwenRequestError) as error:
+    with pytest.raises(ModelRequestError) as error:
         run_analysis(completions)
 
     assert error.value.reason == "request_failed"

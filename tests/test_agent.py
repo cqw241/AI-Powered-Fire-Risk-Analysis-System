@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from model_fakes import FakeChunkStream, FakeClient, prepared_image
 from openai import AsyncOpenAI
-from test_f03_qwen import FakeChunkStream, FakeClient, prepared_image
 
 from fire_safety import PROJECT_ROOT, models, ui
 from fire_safety.events import Run
@@ -16,7 +16,6 @@ from fire_safety.providers import (
     capability_path,
     record_capability,
     select_capability,
-    select_protocol,
 )
 from fire_safety.schemas import AgentTurn, CropArguments
 from fire_safety.settings import Settings
@@ -248,9 +247,7 @@ def test_two_request_budget_runs_open_investigation_and_classification_without_c
 
 
 @pytest.mark.parametrize("conflict", ["region", "finding", "evidence", "uncatalogued"])
-def test_invalid_additional_classification_falls_back_to_open_report(
-    monkeypatch, conflict
-):
+def test_invalid_additional_classification_falls_back_to_open_report(monkeypatch, conflict):
     opened = json.loads(
         (PROJECT_ROOT / "examples/open_investigation.example.json").read_text(encoding="utf8")
     )
@@ -340,33 +337,32 @@ def test_no_budget_before_first_request(monkeypatch, turn):
 
 
 def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
-    cfg = settings("auto", agent_capability_dir=tmp_path, analysis_mode="agent")
+    cfg = settings("auto", agent_capability_dir=tmp_path)
     result, run, calls = exercise(monkeypatch, turn["report"], config=cfg)
-    assert len(calls) == 1 and result.review_error == "unsupported_endpoint"
+    assert len(calls) == 1 and result.review_error is None
     assert result.mode == "single_pass" and run.mode == "single_pass"
     assert run.protocol == "off" and "tools" not in calls[0]
     record_capability(cfg, "native")
-    assert select_protocol(cfg) == "native"
+    assert select_capability(cfg).protocol == "native"
     for key, value in [
         ("qwen_provider", "vllm"),
         ("qwen_base_url", "https://other.test/v1"),
         ("qwen_response_format", "json_object"),
         ("qwen_model", "other"),
         ("qwen_reasoning_effort", "low"),
-        ("analysis_mode", "single_pass"),
         ("agent_max_requests", 1),
         ("agent_max_crops", 0),
     ]:
-        assert select_protocol(cfg.model_copy(update={key: value})) == "off"
+        assert select_capability(cfg.model_copy(update={key: value})).protocol == "off"
     record_capability(cfg, "structured")
-    assert select_protocol(cfg) == "structured"
+    assert select_capability(cfg).protocol == "structured"
     assert "test-vision-model" not in next(tmp_path.iterdir()).read_text()
 
 
 def test_explicit_off_and_single_pass_limits_use_one_request(monkeypatch, turn):
     for config in (
         settings("off", agent_max_requests=1),
-        settings("auto", analysis_mode="single_pass"),
+        settings("off"),
         settings("auto", agent_max_crops=0),
     ):
         result, run, calls = exercise(monkeypatch, turn["report"], config=config)
@@ -407,12 +403,12 @@ def test_probe_records_only_a_verified_round_trip(monkeypatch, tmp_path, turn, p
     )
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kw: FakeClient(stub))
     asyncio.run(probe.main("structured"))
-    assert select_protocol(cfg) == "structured"
+    assert select_capability(cfg).protocol == "structured"
     assert len(stub.calls) == 3
     record_capability(cfg, "native")
     with pytest.raises(SystemExit, match="未通过"):
         asyncio.run(probe.main("structured"))
-    assert len(stub.calls) == 6 and select_protocol(cfg) == "native"
+    assert len(stub.calls) == 6 and select_capability(cfg).protocol == "native"
 
 
 def test_probe_tolerates_captions_but_rejects_ambiguous_answers(probe):
@@ -432,17 +428,17 @@ def test_probe_tolerates_captions_but_rejects_ambiguous_answers(probe):
 def test_auto_rejects_incompatible_records_and_respects_explicit_settings(tmp_path):
     cfg = settings("auto", agent_capability_dir=tmp_path)
     path = capability_path(cfg)
-    path.write_text('"native"')
+    path.write_text(json.dumps({"protocol": "native", "response_format": "json_schema"}))
     assert select_capability(cfg) == ("native", "json_schema")
     override = cfg.model_copy(update={"agent_native_format": "prompt"})
-    assert select_protocol(override) == "off"
+    assert select_capability(override).protocol == "off"
     for record in (
         {},
         {"protocol": "structured", "response_format": "prompt"},
         {"protocol": "native", "response_format": "unknown"},
     ):
         path.write_text(json.dumps(record))
-        assert select_protocol(cfg) == "off"
+        assert select_capability(cfg).protocol == "off"
     assert select_capability(override.model_copy(update={"agent_protocol": "native"})) == (
         "native",
         "prompt",
@@ -604,8 +600,7 @@ def test_native_ui_and_audit(monkeypatch, turn, tmp_path):
     }
     classification = {
         "classifications": [
-            {"finding_id": f["finding_id"], "candidates": []}
-            for f in report["findings"]
+            {"finding_id": f["finding_id"], "candidates": []} for f in report["findings"]
         ],
         "additional_regions": [],
         "additional_findings": [],
@@ -746,8 +741,7 @@ def test_native_direct_answer_and_budget_stop(monkeypatch, turn):
     }
     classification = {
         "classifications": [
-            {"finding_id": f["finding_id"], "candidates": []}
-            for f in report["findings"]
+            {"finding_id": f["finding_id"], "candidates": []} for f in report["findings"]
         ],
         "additional_regions": [],
         "additional_findings": [],

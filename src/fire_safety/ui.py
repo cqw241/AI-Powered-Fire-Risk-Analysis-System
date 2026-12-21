@@ -14,6 +14,7 @@ from typing import Any
 import gradio as gr
 from PIL import Image
 
+from fire_safety import ASSET_ROOT
 from fire_safety.call_log import append_call_record
 from fire_safety.events import Run, RunEvent
 from fire_safety.image import PreparedImage, draw_bboxes
@@ -43,7 +44,7 @@ _FONT_STACK = (
     '"Source Han Sans SC", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif'
 )
 _FONT_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Sarasa Mono SC", monospace'
-_TOP_BANNER_PATH = Path(__file__).resolve().parent / "assets" / "top_banner.png"
+_TOP_BANNER_PATH = ASSET_ROOT / "top_banner.png"
 
 _THEME = gr.themes.Base(
     primary_hue="orange",
@@ -543,12 +544,10 @@ def render_result_html(result: AnalysisResult) -> str:
         else _render_status_html(result)
     )
     if result.review_error:
-        label = (
-            "未找到该端点的复核能力记录，本次只分析原图"
-            if result.review_error == "unsupported_endpoint"
-            else "复核未完成，保留最近一次完整观察"
+        body = (
+            '<p role="status">复核未完成，保留最近一次完整观察 · '
+            f"{_esc(result.review_error)}</p>" + body
         )
-        body = f'<p role="status">{label} · {_esc(result.review_error)}</p>' + body
     if result.tools:
         details = "".join(
             f"<li>{_esc(t.tool)} · {_esc(t.target)} {_esc(t.crop_px or '')}</li>"

@@ -80,15 +80,10 @@ def select_capability(settings: Settings) -> Capability:
         return off
     if settings.agent_protocol != "auto":
         return _configured(settings, settings.agent_protocol)
-    if settings.analysis_mode == "single_pass":
-        return off
     try:
         verified = json.loads(capability_path(settings).read_text(encoding="utf8"))
     except (OSError, ValueError):
         return off
-    # Legacy probes always sent the base response format included in the cache key.
-    if verified in ("native", "structured"):
-        verified = {"protocol": verified, "response_format": settings.qwen_response_format}
     if not isinstance(verified, dict) or verified.keys() != {"protocol", "response_format"}:
         return off
     fmt = verified["response_format"]
@@ -98,7 +93,3 @@ def select_capability(settings: Settings) -> Capability:
         if settings.agent_native_format in (None, fmt):
             return Capability("native", fmt)
     return off
-
-
-def select_protocol(settings: Settings) -> Protocol:
-    return select_capability(settings).protocol

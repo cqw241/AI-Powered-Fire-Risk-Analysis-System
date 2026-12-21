@@ -22,9 +22,7 @@ def describes_red_circle(summary: str) -> bool:
     view = r"(?:局部视图|局部图|视图)?crop-1"
     shape = r"(?:一个)?红色?(?:的)?圆(?:形|圈|盘)?"
     return bool(
-        re.fullmatch(
-            rf"(?:在)?{view}(?:中|内)?(?:可见|显示|为|是|有)?{shape}|{shape}{view}", text
-        )
+        re.fullmatch(rf"(?:在)?{view}(?:中|内)?(?:可见|显示|为|是|有)?{shape}|{shape}{view}", text)
     )
 
 

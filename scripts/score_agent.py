@@ -39,7 +39,7 @@ def score(rows):
             fp += len(codes & rejected)
             unsupported += sum(code in rejected for code, _ in r["penalties"])
             pending += r["pending"]
-            reviews += len(r["usage"]) > 1
+            reviews += bool(r["tools"])
             calls += len(r["usage"])
             for inp, out in r["usage"]:
                 cost += (inp * 0.4 + out * 2.4) / 1e6

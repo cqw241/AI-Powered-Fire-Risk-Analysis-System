@@ -8,19 +8,20 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
-from test_f03_qwen import (
+from model_fakes import (
     FakeClient,
     FakeCompletions,
     configured_settings,
+    direct_request,
     valid_response_json,
 )
+from PIL import Image
 
 import fire_safety.ui as ui
 from fire_safety.call_log import build_call_record
 from fire_safety.events import Run
 from fire_safety.image import PreparedImage, prepare_image
-from fire_safety.models import InvalidModelOutputError, request_investigation
+from fire_safety.models import InvalidModelOutputError
 from fire_safety.schemas import AnalysisResult, AnalysisStatus
 from fire_safety.settings import Settings
 from fire_safety.timing import (
@@ -176,12 +177,10 @@ def test_qwen_reports_setup_and_request_as_one_stage() -> None:
 
     recorder = TimingRecorder()
     with recording(recorder):
-        asyncio.run(
-            request_investigation(
-                prepared_image(),
-                settings=configured_settings(),
-                client=FakeClient(completions),  # type: ignore[arg-type]
-            )
+        direct_request(
+            prepared_image(),
+            settings=configured_settings(),
+            client=FakeClient(completions),
         )
 
     assert stage_names(recorder) == ["模型请求", POST_MODEL_STAGE]
@@ -199,12 +198,10 @@ def test_qwen_records_usage_and_first_token_latency() -> None:
 
     recorder = TimingRecorder()
     with recording(recorder):
-        asyncio.run(
-            request_investigation(
-                prepared_image(),
-                settings=configured_settings(),
-                client=FakeClient(FakeCompletions(usage=usage)),  # type: ignore[arg-type]
-            )
+        direct_request(
+            prepared_image(),
+            settings=configured_settings(),
+            client=FakeClient(FakeCompletions(usage=usage)),
         )
 
     notes = {item.name: item.value for item in recorder.notes}
@@ -224,12 +221,10 @@ def test_qwen_records_usage_and_first_token_latency() -> None:
 def test_qwen_records_no_token_notes_without_usage() -> None:
     recorder = TimingRecorder()
     with recording(recorder):
-        asyncio.run(
-            request_investigation(
-                prepared_image(),
-                settings=configured_settings(),
-                client=FakeClient(FakeCompletions()),  # type: ignore[arg-type]
-            )
+        direct_request(
+            prepared_image(),
+            settings=configured_settings(),
+            client=FakeClient(FakeCompletions()),
         )
 
     assert [item.name for item in recorder.notes] == [
@@ -249,13 +244,11 @@ def test_notes_are_noops_without_a_recorder() -> None:
 def test_invalid_response_keeps_raw_text():
     run = Run()
     with pytest.raises(InvalidModelOutputError):
-        asyncio.run(
-            request_investigation(
-                prepared_image(),
-                settings=configured_settings(),
-                client=FakeClient(FakeCompletions(content="not json")),
-                run=run,
-            )
+        direct_request(
+            prepared_image(),
+            settings=configured_settings(),
+            client=FakeClient(FakeCompletions(content="not json")),
+            run=run,
         )
     assert run.outputs == ["not json"]
 

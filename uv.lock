@@ -173,11 +173,16 @@ name = "fire-safety-ai"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "gradio" },
+    { name = "httpx" },
     { name = "openai" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+]
+
+[package.optional-dependencies]
+ui = [
+    { name = "gradio" },
 ]
 
 [package.dev-dependencies]
@@ -186,15 +191,20 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+ui = [
+    { name = "gradio" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "gradio", specifier = "==6.22.0" },
+    { name = "gradio", marker = "extra == 'ui'", specifier = "==6.22.0" },
+    { name = "httpx", specifier = ">=0.27,<1" },
     { name = "openai", specifier = ">=1.0,<2" },
     { name = "pillow", specifier = ">=10,<12" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pydantic-settings", specifier = ">=2,<3" },
 ]
+provides-extras = ["ui"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -202,6 +212,7 @@ dev = [
     { name = "pytest", specifier = ">=8,<9" },
     { name = "ruff", specifier = ">=0.8,<1" },
 ]
+ui = [{ name = "gradio", specifier = "==6.22.0" }]
 
 [[package]]
 name = "fsspec"

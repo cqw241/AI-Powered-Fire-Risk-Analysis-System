@@ -98,14 +98,6 @@ async def investigate(
     # The open-investigation/classification split is only available when the
     # endpoint has a verified structured or native protocol.
     if protocol == "off":
-        run.mode = "single_pass"
-        if (
-            settings.agent_protocol == "auto"
-            and settings.analysis_mode == "agent"
-            and settings.agent_max_requests > 1
-            and settings.agent_max_crops
-        ):
-            run.review_error = "unsupported_endpoint"
         turn = await request_turn(
             image,
             settings=settings,
@@ -120,7 +112,6 @@ async def investigate(
             raise invalid("missing_report")
         return turn.report
 
-    run.mode = "agent"
     deadline = run.started + settings.qwen_timeout_seconds
     tokens = settings.qwen_max_tokens
     history = []
@@ -233,9 +224,7 @@ async def investigate(
         run.emit("classification_finished")
         return result
     except (ModelError, TimeoutError) as exc:
-        run.review_error = (
-            exc.reason if isinstance(exc, ModelError) else "classification_timeout"
-        )
+        run.review_error = exc.reason if isinstance(exc, ModelError) else "classification_timeout"
         checkpoint.retake.append("专业分类复核未完成，风险发现已保留，请复核问题代码关联。")
         return _as_investigation(checkpoint)
 
@@ -247,8 +236,7 @@ def _as_investigation(report: OpenInvestigation) -> Investigation:
         retake=report.retake,
         regions=report.regions,
         findings=[
-            ObservedFinding(**finding.model_dump(), candidates=[])
-            for finding in report.findings
+            ObservedFinding(**finding.model_dump(), candidates=[]) for finding in report.findings
         ],
     )
 
@@ -266,9 +254,7 @@ def _merge_classification(
         raise invalid("classification_region_conflict")
     finding_ids = {finding.finding_id for finding in report.findings}
     evidence_ids = {
-        evidence.evidence_id
-        for finding in report.findings
-        for evidence in finding.evidence
+        evidence.evidence_id for finding in report.findings for evidence in finding.evidence
     }
     allowed_codes = {item.code for item in catalog.issue_codes}
     added_finding_ids = [finding.finding_id for finding in result.additional_findings]
@@ -285,9 +271,7 @@ def _merge_classification(
     ):
         raise invalid("classification_identity_conflict")
     for finding in result.additional_findings:
-        basis = {
-            item.evidence_id for item in finding.evidence if item.role == "basis"
-        }
+        basis = {item.evidence_id for item in finding.evidence if item.role == "basis"}
         if finding.verdict != "risk" or not finding.candidates:
             raise invalid("uncatalogued_additional_finding")
         if any(

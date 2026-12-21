@@ -65,9 +65,8 @@ async def analyze(
         run.failure = Failure(stage="internal", reason="unexpected_error", retryable=False)
         run.emit("terminal", "failed")
         raise
-    if run.mode == "agent":
-        result.mode = "agent"
-        result.tools = run.tools
+    result.mode = run.mode
+    result.tools = run.tools if run.protocol != "off" else []
     result.review_error = run.review_error
     result.run_id = run.run_id
     result.view = run.view
