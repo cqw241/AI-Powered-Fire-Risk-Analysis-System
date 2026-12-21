@@ -1,29 +1,5 @@
 {
   "$defs": {
-    "CandidateRef": {
-      "additionalProperties": false,
-      "properties": {
-        "issue_code": {
-          "minLength": 1,
-          "title": "Issue Code",
-          "type": "string"
-        },
-        "evidence_ids": {
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": "Evidence Ids",
-          "type": "array"
-        }
-      },
-      "required": [
-        "issue_code",
-        "evidence_ids"
-      ],
-      "title": "CandidateRef",
-      "type": "object"
-    },
     "FindingStatus": {
       "enum": [
         "risk",
@@ -32,56 +8,6 @@
       ],
       "title": "FindingStatus",
       "type": "string"
-    },
-    "Investigation": {
-      "additionalProperties": false,
-      "properties": {
-        "scene_summary": {
-          "minLength": 1,
-          "title": "Scene Summary",
-          "type": "string"
-        },
-        "coverage": {
-          "enum": [
-            "sufficient",
-            "partial",
-            "unreadable"
-          ],
-          "title": "Coverage",
-          "type": "string"
-        },
-        "retake": {
-          "items": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "title": "Retake",
-          "type": "array"
-        },
-        "regions": {
-          "items": {
-            "$ref": "#/$defs/ObservedRegion"
-          },
-          "title": "Regions",
-          "type": "array"
-        },
-        "findings": {
-          "items": {
-            "$ref": "#/$defs/ObservedFinding"
-          },
-          "title": "Findings",
-          "type": "array"
-        }
-      },
-      "required": [
-        "scene_summary",
-        "coverage",
-        "retake",
-        "regions",
-        "findings"
-      ],
-      "title": "Investigation",
-      "type": "object"
     },
     "Observation": {
       "additionalProperties": false,
@@ -138,8 +64,32 @@
       "title": "Observation",
       "type": "object"
     },
-    "ObservedFinding": {
+    "ObservedRegion": {
       "additionalProperties": false,
+      "properties": {
+        "region_id": {
+          "minLength": 1,
+          "title": "Region Id",
+          "type": "string"
+        },
+        "bbox_1000": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Bbox 1000",
+          "type": "array"
+        }
+      },
+      "required": [
+        "region_id",
+        "bbox_1000"
+      ],
+      "title": "ObservedRegion",
+      "type": "object"
+    },
+    "OpenFinding": {
+      "additionalProperties": false,
+      "description": "A visual finding produced before consulting the professional catalog.",
       "properties": {
         "finding_id": {
           "minLength": 1,
@@ -176,13 +126,6 @@
               "type": "null"
             }
           ]
-        },
-        "candidates": {
-          "items": {
-            "$ref": "#/$defs/CandidateRef"
-          },
-          "title": "Candidates",
-          "type": "array"
         }
       },
       "required": [
@@ -191,33 +134,60 @@
         "evidence",
         "verdict",
         "rationale",
-        "risk_priority",
-        "candidates"
+        "risk_priority"
       ],
-      "title": "ObservedFinding",
+      "title": "OpenFinding",
       "type": "object"
     },
-    "ObservedRegion": {
+    "OpenInvestigation": {
       "additionalProperties": false,
+      "description": "Evidence-led visual survey with no issue-code classification fields.",
       "properties": {
-        "region_id": {
+        "scene_summary": {
           "minLength": 1,
-          "title": "Region Id",
+          "title": "Scene Summary",
           "type": "string"
         },
-        "bbox_1000": {
+        "coverage": {
+          "enum": [
+            "sufficient",
+            "partial",
+            "unreadable"
+          ],
+          "title": "Coverage",
+          "type": "string"
+        },
+        "retake": {
           "items": {
-            "type": "integer"
+            "minLength": 1,
+            "type": "string"
           },
-          "title": "Bbox 1000",
+          "title": "Retake",
+          "type": "array"
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/$defs/ObservedRegion"
+          },
+          "title": "Regions",
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/OpenFinding"
+          },
+          "title": "Findings",
           "type": "array"
         }
       },
       "required": [
-        "region_id",
-        "bbox_1000"
+        "scene_summary",
+        "coverage",
+        "retake",
+        "regions",
+        "findings"
       ],
-      "title": "ObservedRegion",
+      "title": "OpenInvestigation",
       "type": "object"
     },
     "RiskPriority": {
@@ -265,7 +235,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "Fallback wire format for multi-image endpoints without function calling.",
+  "description": "Fallback wire format for open investigation on multi-image endpoints.",
   "properties": {
     "requests": {
       "items": {
@@ -277,7 +247,7 @@
     "report": {
       "anyOf": [
         {
-          "$ref": "#/$defs/Investigation"
+          "$ref": "#/$defs/OpenInvestigation"
         },
         {
           "type": "null"

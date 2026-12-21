@@ -39,6 +39,7 @@ def valid_response_json() -> str:
 
 
 DEFAULT_RESPONSE = object()
+DEFAULT_USAGE = object()
 
 
 class FakeChunkStream:
@@ -71,26 +72,82 @@ class FakeCompletions:
         *,
         content: Any = DEFAULT_RESPONSE,
         error: Exception | None = None,
-        usage: Any = None,
+        usage: Any = DEFAULT_USAGE,
+        responses: list[Any] | None = None,
     ):
         self.content = valid_response_json() if content is DEFAULT_RESPONSE else content
         self.error = error
-        self.usage = usage
+        self.usage = (
+            SimpleNamespace(completion_tokens=100, prompt_tokens=300)
+            if usage is DEFAULT_USAGE
+            else usage
+        )
         self.calls: list[dict[str, Any]] = []
+        self._source: dict[str, Any] | None = None
+        self.responses = responses
 
     async def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
-        return FakeChunkStream(self._chunks(), self.usage)
+        scripted = self.responses[len(self.calls) - 1] if self.responses is not None else None
+        content = (
+            scripted
+            if isinstance(scripted, str)
+            else json.dumps(scripted, ensure_ascii=False)
+            if scripted is not None
+            else self._response_for(kwargs)
+        )
+        return FakeChunkStream(self._chunks(content), self.usage)
 
-    def _chunks(self) -> list[str]:
+    def _response_for(self, request: dict[str, Any]) -> Any:
+        name = request.get("response_format", {}).get("json_schema", {}).get("name")
+        try:
+            payload = json.loads(self.content) if isinstance(self.content, str) else self.content
+        except json.JSONDecodeError:
+            return self.content
+        if name in {"open_investigation", "agent_turn"}:
+            source = (
+                payload.get("report")
+                if isinstance(payload, dict) and "requests" in payload
+                else payload
+            )
+            if isinstance(source, dict) and "findings" in source:
+                self._source = source
+                opened = {**source, "findings": []}
+                for finding in source["findings"]:
+                    opened["findings"].append(
+                        {key: value for key, value in finding.items() if key != "candidates"}
+                    )
+                if isinstance(payload, dict) and "requests" in payload:
+                    return json.dumps(
+                        {"requests": payload["requests"], "report": opened}, ensure_ascii=False
+                    )
+                return json.dumps(opened, ensure_ascii=False)
+        if name == "classification" and self._source is not None:
+            return json.dumps(
+                {
+                    "classifications": [
+                        {
+                            "finding_id": finding["finding_id"],
+                            "candidates": finding.get("candidates", []),
+                        }
+                        for finding in self._source["findings"]
+                    ],
+                    "additional_regions": [],
+                    "additional_findings": [],
+                },
+                ensure_ascii=False,
+            )
+        return self.content
+
+    def _chunks(self, content: Any = None) -> list[str]:
         """Split the payload in two so tests exercise stream reassembly."""
-
-        if not isinstance(self.content, str) or not self.content:
+        content = self.content if content is None else content
+        if not isinstance(content, str) or not content:
             return []
-        middle = len(self.content) // 2
-        return [self.content[:middle], self.content[middle:]]
+        middle = len(content) // 2
+        return [content[:middle], content[middle:]]
 
 
 class FakeClient:

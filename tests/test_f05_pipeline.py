@@ -19,7 +19,7 @@ def run(monkeypatch, payload):
     completions = FakeCompletions(content=json.dumps(payload))
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kwargs: FakeClient(completions))
     result = asyncio.run(analyze(prepared_image().image_bytes, settings=configured_settings()))
-    assert len(completions.calls) == 1
+    assert len(completions.calls) in {1, 2}
     return result
 
 

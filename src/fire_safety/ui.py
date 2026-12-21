@@ -513,6 +513,8 @@ _EVENT_LABELS = {
     "checking_evidence": "正在核对证据和区域",
     "evidence_added": "已记录观察与候选代码",
     "resolving_rules": "正在匹配法规和整改建议",
+    "classification_started": "正在关联专业风险并检查遗漏",
+    "classification_finished": "专业复核与分类完成",
 }
 
 
@@ -890,7 +892,15 @@ async def _run_analysis_event(
         + result_html
         + render_timing_html(timing)
         + "".join(
-            (f"<h4>第 {i + 1} 轮</h4>" if len(run.outputs) > 1 else "")
+            (
+                "<h4>开放调查</h4>"
+                if i < len(run.attempts) and run.attempts[i].get("phase") == "open"
+                else (
+                    "<h4>专业复核与分类</h4>"
+                    if len(run.outputs) > 1 and i < len(run.attempts)
+                    else ""
+                )
+            )
             + render_model_output_html(
                 text, tool_calls=i < len(run.attempts) and bool(run.attempts[i].get("tool_calls"))
             )

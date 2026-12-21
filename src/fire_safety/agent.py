@@ -5,6 +5,8 @@ import base64
 from io import BytesIO
 from time import perf_counter
 
+from pydantic import ValidationError
+
 from fire_safety.events import Run
 from fire_safety.image import PreparedImage, bbox_to_pixels
 from fire_safety.models import (
@@ -17,7 +19,13 @@ from fire_safety.models import (
 )
 from fire_safety.providers import select_capability
 from fire_safety.risk_packs import RuleCatalog
-from fire_safety.schemas import Investigation, ToolResult
+from fire_safety.schemas import (
+    ClassificationResult,
+    Investigation,
+    ObservedFinding,
+    OpenInvestigation,
+    ToolResult,
+)
 from fire_safety.settings import Settings
 
 
@@ -85,28 +93,48 @@ async def investigate(
     if protocol == "native":
         settings = settings.model_copy(update={"agent_native_format": response_format})
     run.protocol = protocol
-    run.mode = "single_pass" if protocol == "off" else "agent"
-    if (
-        protocol == "off"
-        and settings.agent_protocol == "auto"
-        and settings.analysis_mode == "agent"
-        and settings.agent_max_requests > 1
-        and settings.agent_max_crops
-    ):
-        run.review_error = "unsupported_endpoint"
+
+    # ``off`` remains the explicit and capability-fallback single-pass path.
+    # The open-investigation/classification split is only available when the
+    # endpoint has a verified structured or native protocol.
+    if protocol == "off":
+        run.mode = "single_pass"
+        if (
+            settings.agent_protocol == "auto"
+            and settings.analysis_mode == "agent"
+            and settings.agent_max_requests > 1
+            and settings.agent_max_crops
+        ):
+            run.review_error = "unsupported_endpoint"
+        turn = await request_turn(
+            image,
+            settings=settings,
+            rule_catalog=catalog,
+            run=run,
+            history=[],
+            protocol="off",
+            remaining_crops=0,
+            phase="combined",
+        )
+        if turn.report is None:
+            raise invalid("missing_report")
+        return turn.report
+
+    run.mode = "agent"
     deadline = run.started + settings.qwen_timeout_seconds
     tokens = settings.qwen_max_tokens
     history = []
-    checkpoint = None
+    checkpoint: OpenInvestigation | None = None
     seen_ids = set()
     try:
         async with asyncio.timeout(max(0, deadline - perf_counter())):
-            for number in range(1, settings.agent_max_requests + 1):
+            open_request_limit = settings.agent_max_requests - 1
+            for number in range(1, open_request_limit + 1):
                 remaining = deadline - perf_counter()
                 if remaining <= 0:
                     raise TimeoutError
                 crops = settings.agent_max_crops - len(run.tools)
-                active = protocol if number < settings.agent_max_requests and crops else "off"
+                active = protocol if number < open_request_limit and crops else "off"
                 config = settings.model_copy(
                     update={"qwen_max_tokens": tokens, "qwen_timeout_seconds": remaining}
                 )
@@ -118,6 +146,7 @@ async def investigate(
                     history=history,
                     protocol=active,
                     remaining_crops=crops,
+                    phase="open",
                 )
                 if perf_counter() >= deadline:
                     raise TimeoutError
@@ -126,9 +155,9 @@ async def investigate(
                         validate_views(turn.report, run)
                     if checkpoint and checkpoint.findings and turn.report.coverage == "unreadable":
                         raise invalid("review_unreadable")
-                    if not turn.requests:
-                        return turn.report
                     checkpoint = turn.report
+                    if not turn.requests:
+                        break
                 if not turn.requests or active == "off":
                     raise invalid("missing_report")
                 used = run.attempts[-1].get("completion_tokens")
@@ -140,7 +169,8 @@ async def investigate(
                 seen_ids.update(turn.call_ids)
                 jobs = plan(turn, image, run, crops)
                 history.append(Exchange(turn, await execute(jobs, image, run)))
-            raise invalid("request_limit")
+            else:
+                raise invalid("request_limit")
     except (ModelError, TimeoutError, OSError) as exc:
         if checkpoint is None:
             if isinstance(exc, ModelError):
@@ -153,5 +183,133 @@ async def investigate(
             if isinstance(exc, ModelError)
             else ("timeout" if isinstance(exc, TimeoutError) else "crop_failed")
         )
-        checkpoint.retake.append("复核未完成，请补充疑点区域的清晰照片。")
-        return checkpoint
+        checkpoint.retake.append("开放调查未能完成复核，请补充疑点区域的清晰照片。")
+        return _as_investigation(checkpoint)
+
+    if checkpoint is None:
+        raise invalid("missing_report")
+
+    used = run.attempts[-1].get("completion_tokens") if run.attempts else None
+    if type(used) is not int or not 0 < used < tokens:
+        run.review_error = "classification_token_budget"
+        checkpoint.retake.append("专业复核因输出用量缺失或预算耗尽而未完成。")
+        return _as_investigation(checkpoint)
+    tokens -= used
+    if tokens <= 0:
+        run.review_error = "classification_token_budget"
+        checkpoint.retake.append("专业复核因输出预算耗尽而未完成。")
+        return _as_investigation(checkpoint)
+
+    try:
+        remaining = deadline - perf_counter()
+        if remaining <= 0:
+            raise TimeoutError
+        run.emit("classification_started")
+        config = settings.model_copy(
+            update={"qwen_max_tokens": tokens, "qwen_timeout_seconds": remaining}
+        )
+        async with asyncio.timeout(remaining):
+            turn = await request_turn(
+                image,
+                settings=config,
+                rule_catalog=catalog,
+                run=run,
+                history=history,
+                protocol="off",
+                remaining_crops=0,
+                phase="classify",
+                open_report=checkpoint,
+            )
+        if perf_counter() >= deadline:
+            raise TimeoutError
+        if not isinstance(turn.report, ClassificationResult):
+            raise invalid("missing_classification")
+        try:
+            result = _merge_classification(checkpoint, turn.report, catalog)
+        except ValidationError as merge_error:
+            raise invalid("invalid_classification_merge") from merge_error
+        if protocol != "off":
+            validate_views(result, run)
+        run.emit("classification_finished")
+        return result
+    except (ModelError, TimeoutError) as exc:
+        run.review_error = (
+            exc.reason if isinstance(exc, ModelError) else "classification_timeout"
+        )
+        checkpoint.retake.append("专业分类复核未完成，风险发现已保留，请复核问题代码关联。")
+        return _as_investigation(checkpoint)
+
+
+def _as_investigation(report: OpenInvestigation) -> Investigation:
+    return Investigation(
+        scene_summary=report.scene_summary,
+        coverage=report.coverage,
+        retake=report.retake,
+        regions=report.regions,
+        findings=[
+            ObservedFinding(**finding.model_dump(), candidates=[])
+            for finding in report.findings
+        ],
+    )
+
+
+def _merge_classification(
+    report: OpenInvestigation, result: ClassificationResult, catalog: RuleCatalog
+) -> Investigation:
+    by_id = {item.finding_id: item for item in result.classifications}
+    expected = {item.finding_id for item in report.findings}
+    if len(by_id) != len(result.classifications) or set(by_id) != expected:
+        raise invalid("classification_finding_mismatch")
+    region_ids = [region.region_id for region in report.regions]
+    added_region_ids = [region.region_id for region in result.additional_regions]
+    if len(set(region_ids + added_region_ids)) != len(region_ids + added_region_ids):
+        raise invalid("classification_region_conflict")
+    finding_ids = {finding.finding_id for finding in report.findings}
+    evidence_ids = {
+        evidence.evidence_id
+        for finding in report.findings
+        for evidence in finding.evidence
+    }
+    allowed_codes = {item.code for item in catalog.issue_codes}
+    added_finding_ids = [finding.finding_id for finding in result.additional_findings]
+    added_evidence_ids = [
+        evidence.evidence_id
+        for finding in result.additional_findings
+        for evidence in finding.evidence
+    ]
+    if (
+        finding_ids.intersection(added_finding_ids)
+        or len(set(added_finding_ids)) != len(added_finding_ids)
+        or evidence_ids.intersection(added_evidence_ids)
+        or len(set(added_evidence_ids)) != len(added_evidence_ids)
+    ):
+        raise invalid("classification_identity_conflict")
+    for finding in result.additional_findings:
+        basis = {
+            item.evidence_id for item in finding.evidence if item.role == "basis"
+        }
+        if finding.verdict != "risk" or not finding.candidates:
+            raise invalid("uncatalogued_additional_finding")
+        if any(
+            candidate.issue_code not in allowed_codes
+            or not candidate.evidence_ids
+            or len(set(candidate.evidence_ids)) != len(candidate.evidence_ids)
+            or not set(candidate.evidence_ids) <= basis
+            for candidate in finding.candidates
+        ):
+            raise invalid("invalid_additional_finding_code")
+    findings = [
+        ObservedFinding(
+            **finding.model_dump(),
+            candidates=by_id[finding.finding_id].candidates,
+        )
+        for finding in report.findings
+    ]
+    findings.extend(result.additional_findings)
+    return Investigation(
+        scene_summary=report.scene_summary,
+        coverage=report.coverage,
+        retake=report.retake,
+        regions=[*report.regions, *result.additional_regions],
+        findings=findings,
+    )

@@ -29,15 +29,19 @@ from fire_safety.risk_packs import (
 )
 from fire_safety.schemas import (
     AgentTurn,
+    ClassificationResult,
     CropArguments,
     Investigation,
+    OpenInvestigation,
     ToolRequest,
     ToolResult,
 )
 from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, note, stage
 
-PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
+PROMPT_PATH = PROJECT_ROOT / "prompts" / "open_investigation.md"
+CLASSIFICATION_PROMPT_PATH = PROJECT_ROOT / "prompts" / "classify_findings.md"
+SINGLE_PASS_PROMPT_PATH = PROJECT_ROOT / "prompts" / "single_pass.md"
 
 
 class ModelError(RuntimeError):
@@ -77,6 +81,17 @@ def build_visual_prompt(prompt_path: str | Path = PROMPT_PATH) -> str:
         ) from exc
 
 
+def build_classification_prompt(
+    prompt_path: str | Path = CLASSIFICATION_PROMPT_PATH,
+) -> str:
+    try:
+        return Path(prompt_path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ModelConfigurationError(
+            "专业分类提示词无法加载", reason="invalid_prompt_resources"
+        ) from exc
+
+
 def catalog_reference(catalog: RuleCatalog | None = None) -> str:
     try:
         definitions = (catalog or load_risk_pack_catalog()).issue_codes
@@ -96,7 +111,7 @@ def _image_data_url(image: PreparedImage) -> str:
 
 @dataclass
 class Turn:
-    report: Investigation | None
+    report: Investigation | OpenInvestigation | ClassificationResult | None
     requests: list[ToolRequest]
     calls: list[dict]
 
@@ -116,7 +131,11 @@ class Exchange:
         if calls:
             messages = [{"role": "assistant", "content": None, "tool_calls": calls}]
         else:
-            reply = AgentTurn(requests=self.turn.requests, report=self.turn.report)
+            reply = (
+                AgentTurn(requests=self.turn.requests, report=self.turn.report)
+                if isinstance(self.turn.report, OpenInvestigation)
+                else AgentTurn(requests=self.turn.requests, report=self.turn.report)
+            )
             messages = [{"role": "assistant", "content": reply.model_dump_json()}]
         content = []
         for index, (tool, url) in enumerate(self.crops):
@@ -256,6 +275,9 @@ def _build_request(
     history: list[Exchange],
     protocol: Protocol,
     remaining_crops: int,
+    *,
+    phase: str = "open",
+    open_report: OpenInvestigation | None = None,
 ) -> dict[str, Any]:
     try:
         url = urlsplit(settings.qwen_base_url or "")
@@ -274,9 +296,23 @@ def _build_request(
         and settings.qwen_model.strip()
     ):
         raise ModelConfigurationError("模型服务配置不完整", reason="missing_qwen_configuration")
-    contract = AgentTurn if protocol == "structured" else Investigation
+    if phase not in {"open", "classify", "combined"}:
+        raise ValueError(f"unknown investigation phase: {phase}")
+    if phase == "classify":
+        protocol = "off"
+    contract = Investigation
+    if phase == "open":
+        contract = AgentTurn if protocol == "structured" else OpenInvestigation
+    elif phase == "classify":
+        contract = ClassificationResult
     schema = contract.model_json_schema()
-    prompt = build_visual_prompt()
+    prompt = (
+        build_classification_prompt()
+        if phase == "classify"
+        else build_visual_prompt(
+            SINGLE_PASS_PROMPT_PATH if phase == "combined" else PROMPT_PATH
+        )
+    )
     tools = []
     if protocol != "off":
         prompt += f"\n本轮最多可申请 {remaining_crops} 张新局部图。" + REVIEW_PROMPT
@@ -300,7 +336,19 @@ def _build_request(
     response_format: dict[str, Any] = {"type": fmt}
     if fmt == "json_schema":
         response_format["json_schema"] = {
-            "name": "agent_turn" if contract is AgentTurn else "single_pass",
+            "name": (
+                "classification"
+                if contract is ClassificationResult
+                else (
+                    "agent_turn"
+                    if contract is AgentTurn
+                    else (
+                        "open_investigation"
+                        if contract is OpenInvestigation
+                        else "single_pass"
+                    )
+                )
+            ),
             "strict": True,
             "schema": schema,
         }
@@ -311,10 +359,17 @@ def _build_request(
                 "\n提交调查时只输出裸 JSON 对象，以 { 开始，以 } 结束，"
                 "禁止 Markdown 代码围栏和额外文字。"
             )
-    reference = catalog_reference(catalog)
+    reference = catalog_reference(catalog) if phase in {"classify", "combined"} else ""
     run.prompt_sha256 = sha256((prompt + "\n" + reference).encode()).hexdigest()
     content = [
-        {"type": "text", "text": "调查这张现场图片中的消防、电气和机械伤害风险。"},
+        {
+            "type": "text",
+            "text": (
+                "依据现场图片开展消防、电气和机械伤害开放调查。"
+                if phase == "open"
+                else "复核本次现场调查并关联专业风险定义。"
+            ),
+        },
         image_part(_image_data_url(image), settings),
     ]
     if run.focus:
@@ -324,7 +379,19 @@ def _build_request(
     for exchange in history:
         messages.extend(exchange.messages(settings))
     last = messages[-1]
-    messages[-1] = {**last, "content": [*last["content"], {"type": "text", "text": reference}]}
+    additions = []
+    if open_report is not None:
+        additions.append(
+            {
+                "type": "text",
+                "text": "开放调查结果（供专业复核与分类）：\n"
+                + open_report.model_dump_json(),
+            }
+        )
+    if reference:
+        additions.append({"type": "text", "text": reference})
+    if additions:
+        messages[-1] = {**last, "content": [*last["content"], *additions]}
     request = {
         "model": settings.qwen_model,
         "messages": messages,
@@ -364,6 +431,7 @@ async def _complete(
                     attempt_id=run.attempt_id,
                     prompt_sha256=run.prompt_sha256,
                     schema_sha256=run.schema_sha256,
+                    phase=run.current_phase,
                     response_format=fmt,
                     max_tokens=settings.qwen_max_tokens,
                 )
@@ -453,11 +521,22 @@ async def request_turn(
     protocol: Protocol,
     remaining_crops: int,
     client: AsyncOpenAI | None = None,
+    phase: str = "open",
+    open_report: OpenInvestigation | None = None,
 ) -> Turn:
     """One transport attempt. Only the agent decides whether to request another."""
+    run.current_phase = phase
     with stage("模型请求"):
         request = _build_request(
-            image, settings, rule_catalog, run, history, protocol, remaining_crops
+            image,
+            settings,
+            rule_catalog,
+            run,
+            history,
+            protocol,
+            remaining_crops,
+            phase=phase,
+            open_report=open_report,
         )
         content, calls = await _complete(request, settings, run, client)
     with stage(POST_MODEL_STAGE):
@@ -473,12 +552,19 @@ async def request_turn(
                     reason="incomplete_stream",
                 )
             raw = _require_content(content)
+            if phase == "classify":
+                return Turn(ClassificationResult.model_validate_json(raw), [], [])
             if protocol == "structured":
                 turn = AgentTurn.model_validate_json(raw)
                 if not turn.requests and turn.report is None:
                     raise InvalidModelOutputError("缺少最终报告", reason="missing_report")
                 return Turn(turn.report, turn.requests, [])
-            return Turn(Investigation.model_validate_json(raw), [], [])
+            report = (
+                OpenInvestigation.model_validate_json(raw)
+                if phase == "open"
+                else Investigation.model_validate_json(raw)
+            )
+            return Turn(report, [], [])
         except ValidationError as exc:
             raise InvalidModelOutputError(
                 "模型返回的结构化结果无效", reason="schema_validation_failed"
@@ -503,6 +589,7 @@ async def request_investigation(
         protocol="off",
         remaining_crops=0,
         client=client,
+        phase="combined",
     )
     assert turn.report is not None
     return turn.report

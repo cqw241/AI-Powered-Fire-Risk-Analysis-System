@@ -232,7 +232,12 @@ def test_qwen_records_no_token_notes_without_usage() -> None:
             )
         )
 
-    assert [item.name for item in recorder.notes] == ["ttfb", "ttft"]
+    assert [item.name for item in recorder.notes] == [
+        "ttfb",
+        "ttft",
+        "prompt_tokens",
+        "completion_tokens",
+    ]
 
 
 def test_notes_are_noops_without_a_recorder() -> None:

@@ -73,6 +73,23 @@ class ObservedFinding(VisualModel):
         return self
 
 
+class OpenFinding(VisualModel):
+    """A visual finding produced before consulting the professional catalog."""
+
+    finding_id: NonEmptyStr
+    title: NonEmptyStr
+    evidence: Annotated[list[Observation], Field(min_length=1)]
+    verdict: FindingStatus
+    rationale: NonEmptyStr
+    risk_priority: RiskPriority | None
+
+    @model_validator(mode="after")
+    def priority_for_risks(self) -> OpenFinding:
+        if (self.verdict == FindingStatus.RISK) != (self.risk_priority is not None):
+            raise ValueError("仅成立的风险需要优先级")
+        return self
+
+
 class ObservedRegion(VisualModel):
     region_id: NonEmptyStr
     # Geometry is checked separately so a bad box cannot erase a textual finding.
@@ -107,6 +124,25 @@ class Investigation(VisualModel):
         return self
 
 
+class OpenInvestigation(VisualModel):
+    """Evidence-led visual survey with no issue-code classification fields."""
+
+    scene_summary: NonEmptyStr
+    coverage: Literal["sufficient", "partial", "unreadable"]
+    retake: list[NonEmptyStr]
+    regions: list[ObservedRegion]
+    findings: list[OpenFinding]
+
+    @model_validator(mode="after")
+    def unique_identities(self) -> OpenInvestigation:
+        if len({f.finding_id for f in self.findings}) != len(self.findings):
+            raise ValueError("重复的 finding_id")
+        ids = [e.evidence_id for f in self.findings for e in f.evidence]
+        if len(set(ids)) != len(ids):
+            raise ValueError("重复的 evidence_id")
+        return self
+
+
 class CropArguments(VisualModel):
     question: NonEmptyStr
     bbox_1000: NormalizedBBox
@@ -117,10 +153,25 @@ class ToolRequest(CropArguments):
 
 
 class AgentTurn(VisualModel):
-    """Fallback wire format for multi-image endpoints without function calling."""
+    """Fallback wire format for open investigation on multi-image endpoints."""
 
     requests: list[ToolRequest]
-    report: Investigation | None
+    report: OpenInvestigation | None
+
+
+class FindingClassification(VisualModel):
+    """Issue-code mapping for one finding from the open investigation."""
+
+    finding_id: NonEmptyStr
+    candidates: list[CandidateRef]
+
+
+class ClassificationResult(VisualModel):
+    """Classifications plus newly discovered, independently evidenced findings."""
+
+    classifications: list[FindingClassification]
+    additional_regions: list[ObservedRegion]
+    additional_findings: list[ObservedFinding]
 
 
 class ToolResult(VisualModel):

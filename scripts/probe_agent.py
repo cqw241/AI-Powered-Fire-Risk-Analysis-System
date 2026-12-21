@@ -34,7 +34,7 @@ async def main(protocol: Protocol, native_format: NativeFormat | None = None) ->
         update={
             "agent_protocol": protocol,
             "agent_native_format": native_format or base.agent_native_format,
-            "agent_max_requests": 3,
+            "agent_max_requests": 4,
             "agent_max_crops": 2,
         }
     )
@@ -60,8 +60,10 @@ async def main(protocol: Protocol, native_format: NativeFormat | None = None) ->
         result.failure
         or result.review_error
         or run.protocol != protocol
-        or [a.get("response_format") for a in run.attempts] != [fmt, fmt]
-        or [a.get("tool_calls") for a in run.attempts] != [int(protocol == "native"), 0]
+        or [a.get("phase") for a in run.attempts] != ["open", "open", "classify"]
+        or [a.get("response_format") for a in run.attempts]
+        != [fmt, fmt, settings.qwen_response_format]
+        or [a.get("tool_calls") for a in run.attempts] != [int(protocol == "native"), 0, 0]
         or len(result.tools) != 1
         or result.tools[0].crop_px != (320, 0, 640, 320)
         or not describes_red_circle(result.scene_summary or "")
