@@ -75,7 +75,11 @@ class Stream:
                     }
                 else:
                     value = opened
-        elif schema_name == "classification" and self.open_report is not None:
+        elif (
+            schema_name == "classification"
+            and self.open_report is not None
+            and not (isinstance(value, dict) and "classifications" in value)
+        ):
             value = {
                 "classifications": [
                     {"finding_id": f["finding_id"], "candidates": f.get("candidates", [])}
@@ -218,6 +222,89 @@ def test_clear_and_inconclusive(monkeypatch, turn):
     turn["report"]["retake"] = ["请正对遮挡区域补拍"]
     result, _, calls = exercise(monkeypatch, turn, turn)
     assert result.status == "needs_evidence" and len(calls) == 2
+
+
+def test_two_request_budget_runs_open_investigation_and_classification_without_crops(
+    monkeypatch, turn
+):
+    opened = json.loads(
+        (PROJECT_ROOT / "examples/open_investigation.example.json").read_text(encoding="utf8")
+    )
+    classification = json.loads(
+        (PROJECT_ROOT / "examples/classification.example.json").read_text(encoding="utf8")
+    )
+    result, run, calls = exercise(
+        monkeypatch,
+        opened,
+        classification,
+        config=settings(agent_max_requests=2, agent_max_crops=2),
+    )
+    assert [call["response_format"]["json_schema"]["name"] for call in calls] == [
+        "open_investigation",
+        "classification",
+    ]
+    assert not result.tools and result.status == "completed"
+    assert [attempt["phase"] for attempt in run.attempts] == ["open", "classify"]
+
+
+@pytest.mark.parametrize("conflict", ["region", "finding", "evidence", "uncatalogued"])
+def test_invalid_additional_classification_falls_back_to_open_report(
+    monkeypatch, conflict
+):
+    opened = json.loads(
+        (PROJECT_ROOT / "examples/open_investigation.example.json").read_text(encoding="utf8")
+    )
+    classification = json.loads(
+        (PROJECT_ROOT / "examples/classification.example.json").read_text(encoding="utf8")
+    )
+    additional = json.loads(
+        (PROJECT_ROOT / "examples/single_pass.example.json").read_text(encoding="utf8")
+    )["findings"][0]
+    if conflict == "region":
+        classification["additional_regions"] = [opened["regions"][0]]
+    else:
+        additional["finding_id"] = "F2"
+        if conflict == "finding":
+            additional["finding_id"] = opened["findings"][0]["finding_id"]
+            additional["candidates"] = []
+        elif conflict == "evidence":
+            additional["evidence"][0]["evidence_id"] = opened["findings"][0]["evidence"][0][
+                "evidence_id"
+            ]
+        else:
+            additional["candidates"] = []
+        classification["additional_findings"] = [additional]
+        classification["additional_regions"] = [
+            {"region_id": "R-extra", "bbox_1000": [100, 100, 300, 300]}
+        ]
+        for evidence in additional["evidence"]:
+            evidence["region_ids"] = ["R-extra"]
+    result, run, calls = exercise(
+        monkeypatch,
+        opened,
+        classification,
+        config=settings(agent_max_requests=2),
+    )
+    assert len(calls) == 2
+    assert result.review_error
+    assert len(result.findings) == len(opened["findings"])
+    assert all(not finding.rules.suggested_issue_codes for finding in result.findings)
+    assert run.attempts[-1]["phase"] == "classify"
+
+
+def test_capability_cache_key_uses_new_classification_protocol_version():
+    from hashlib import sha256
+
+    cfg = settings("auto")
+    legacy_identity = [
+        "crop-v1",
+        cfg.qwen_provider,
+        (cfg.qwen_base_url or "").rstrip("/"),
+        cfg.qwen_model,
+        cfg.qwen_response_format,
+        cfg.qwen_reasoning_effort,
+    ]
+    assert capability_path(cfg).stem != sha256(json.dumps(legacy_identity).encode()).hexdigest()
 
 
 def test_cancel_second_request(monkeypatch, turn):

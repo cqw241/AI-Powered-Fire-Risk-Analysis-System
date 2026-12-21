@@ -208,23 +208,24 @@ async def investigate(
         config = settings.model_copy(
             update={"qwen_max_tokens": tokens, "qwen_timeout_seconds": remaining}
         )
-        turn = await request_turn(
-            image,
-            settings=config,
-            rule_catalog=catalog,
-            run=run,
-            history=history,
-            protocol="off",
-            remaining_crops=0,
-            phase="classify",
-            open_report=checkpoint,
-        )
+        async with asyncio.timeout(remaining):
+            turn = await request_turn(
+                image,
+                settings=config,
+                rule_catalog=catalog,
+                run=run,
+                history=history,
+                protocol="off",
+                remaining_crops=0,
+                phase="classify",
+                open_report=checkpoint,
+            )
         if perf_counter() >= deadline:
             raise TimeoutError
         if not isinstance(turn.report, ClassificationResult):
             raise invalid("missing_classification")
         try:
-            result = _merge_classification(checkpoint, turn.report)
+            result = _merge_classification(checkpoint, turn.report, catalog)
         except ValidationError as merge_error:
             raise invalid("invalid_classification_merge") from merge_error
         if protocol != "off":
@@ -253,12 +254,50 @@ def _as_investigation(report: OpenInvestigation) -> Investigation:
 
 
 def _merge_classification(
-    report: OpenInvestigation, result: ClassificationResult
+    report: OpenInvestigation, result: ClassificationResult, catalog: RuleCatalog
 ) -> Investigation:
     by_id = {item.finding_id: item for item in result.classifications}
     expected = {item.finding_id for item in report.findings}
     if len(by_id) != len(result.classifications) or set(by_id) != expected:
         raise invalid("classification_finding_mismatch")
+    region_ids = [region.region_id for region in report.regions]
+    added_region_ids = [region.region_id for region in result.additional_regions]
+    if len(set(region_ids + added_region_ids)) != len(region_ids + added_region_ids):
+        raise invalid("classification_region_conflict")
+    finding_ids = {finding.finding_id for finding in report.findings}
+    evidence_ids = {
+        evidence.evidence_id
+        for finding in report.findings
+        for evidence in finding.evidence
+    }
+    allowed_codes = {item.code for item in catalog.issue_codes}
+    added_finding_ids = [finding.finding_id for finding in result.additional_findings]
+    added_evidence_ids = [
+        evidence.evidence_id
+        for finding in result.additional_findings
+        for evidence in finding.evidence
+    ]
+    if (
+        finding_ids.intersection(added_finding_ids)
+        or len(set(added_finding_ids)) != len(added_finding_ids)
+        or evidence_ids.intersection(added_evidence_ids)
+        or len(set(added_evidence_ids)) != len(added_evidence_ids)
+    ):
+        raise invalid("classification_identity_conflict")
+    for finding in result.additional_findings:
+        basis = {
+            item.evidence_id for item in finding.evidence if item.role == "basis"
+        }
+        if finding.verdict != "risk" or not finding.candidates:
+            raise invalid("uncatalogued_additional_finding")
+        if any(
+            candidate.issue_code not in allowed_codes
+            or not candidate.evidence_ids
+            or len(set(candidate.evidence_ids)) != len(candidate.evidence_ids)
+            or not set(candidate.evidence_ids) <= basis
+            for candidate in finding.candidates
+        ):
+            raise invalid("invalid_additional_finding_code")
     findings = [
         ObservedFinding(
             **finding.model_dump(),

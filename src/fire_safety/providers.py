@@ -47,7 +47,7 @@ def request_options(settings: Settings) -> dict:
 
 def capability_path(settings: Settings) -> Path:
     identity = [
-        "crop-v1",
+        "open-classification-v2",
         settings.qwen_provider,
         (settings.qwen_base_url or "").rstrip("/"),
         settings.qwen_model,
