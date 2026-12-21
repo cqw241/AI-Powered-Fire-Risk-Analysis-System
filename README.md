@@ -6,7 +6,7 @@
 
 每张图统一调查消防、电气与机械伤害风险，无需选择场景。内置目录共 45 项，覆盖酒店客房、公共区域、后厨和工业、维修、仓储、后勤设备等场景。规则以 **2027-04-01** 为适用基准，含已发布、届时实施的标准。详见[版本和适用范围](docs/规则包.md#版本和适用范围)。
 
-[酒店后厨调查](examples/hotel_kitchen.single_pass.example.json)和[对应报告](examples/hotel_kitchen.analysis_result.example.json)演示同图中的排烟罩积油、插座破损与切片机刀刃外露。示例使用模拟观察，真实照片评估安排见[专项验收](docs/开发规范.md#酒店和机械专项验收)。
+[酒店后厨调查](examples/hotel_kitchen.single_pass.example.json)和[对应报告](examples/hotel_kitchen.analysis_result.example.json)演示同图中的排烟罩积油、插座破损与切片机刀刃外露。
 
 ## 从一份报告开始
 
@@ -62,7 +62,7 @@ AGENT_NATIVE_FORMAT=prompt
 |---|---|
 | `HOST`、`PORT` | 页面监听地址 `127.0.0.1` 和端口 `7860` |
 | `QWEN_PROVIDER` | 默认 `dashscope`，可选 `llamacpp`、`vllm`、`openai`（通用 OpenAI 兼容端点） |
-| `QWEN_MODEL` | 默认 `Qwen3.8-27B`，填写端点提供的模型 ID |
+| `QWEN_MODEL` | 必填，填写所选模型服务端点提供的模型 ID |
 | `QWEN_RESPONSE_FORMAT` | 基础输出格式，默认 `json_schema`，可选 `json_object` |
 | `AGENT_PROTOCOL` | 默认 `auto`，可选 `native`（原生工具）、`structured`（结构化裁剪请求）或 `off`（仅原图） |
 | `AGENT_NATIVE_FORMAT` | 仅用于提供原生工具的轮次。可选 `prompt`、`json_object` 或 `json_schema`。未设置时，自动模式读取已验证的格式，显式原生模式使用基础格式 |
@@ -75,8 +75,3 @@ AGENT_NATIVE_FORMAT=prompt
 | `CALL_LOG_PATH` | 页面调用记录默认写入项目根目录的 `model_calls.jsonl` |
 
 程序接入见[调用接口](docs/设计文档.md#调用接口)。本地检查、端点验证和场景评估见[开发与验收](docs/开发规范.md)。
-
-## 后续规划（未实现）
-
-- **PR3 · 多模态现场调查**　联合分析多张照片、音频和视频，按设施与时间关联证据，收到补拍材料后继续调查。
-- **PR4 · 持续安全巡检**　按场所和设施跟踪隐患，对比整改前后的证据，识别反复出现的问题并安排复查。

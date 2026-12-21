@@ -953,7 +953,9 @@ def build_app(settings: Settings | None = None) -> gr.Blocks:
         gr.Markdown(
             "# **智消慧检**\n\n基于多模态人工智能的消防、电气与机械安全风险识别及辅助研判系统"
         )
-        gr.Markdown(f"分析模型：{app_settings.qwen_model}　·　内置规则适用基准：2027-04-01")
+        gr.Markdown(
+            f"分析模型：{app_settings.qwen_model or '未配置'}　·　内置规则适用基准：2027-04-01"
+        )
 
         with gr.Row():
             with gr.Column(scale=5, min_width=360):

@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     port: int = 7860
     qwen_base_url: str | None = None
     qwen_api_key: SecretStr | None = None
-    qwen_model: str = "Qwen3.8-27B"
+    qwen_model: str = ""
     qwen_provider: Literal["dashscope", "llamacpp", "vllm", "openai"] = "dashscope"
     # Legacy switch only. New configurations declare endpoint capabilities.
     analysis_mode: Literal["single_pass", "agent"] | None = None

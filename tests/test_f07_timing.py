@@ -307,7 +307,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     image_path.write_bytes(png_bytes())
     monkeypatch.setattr(ui, "analyze", stub_analyze)
     settings = Settings(
-        qwen_model="Qwen3.8-27B",
+        qwen_model="test-vision-model",
         qwen_provider="llamacpp",
         call_log_path=call_log_path,
         _env_file=None,
@@ -329,7 +329,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     )
     assert "status=completed" in log_line
     assert "method=Llama.cpp" in log_line
-    assert "model=Qwen3.8-27B" in log_line
+    assert "model=test-vision-model" in log_line
     assert "图片预处理=" in log_line
     assert "ttfb=1.234s" in log_line
     assert "prompt_tokens=4250" in log_line
@@ -340,7 +340,7 @@ def test_analysis_event_appends_timing_panel_and_logs_it(tmp_path, monkeypatch, 
     assert record["schema_version"] == "2.0"
     assert record["status"] == "completed"
     assert record["invocation_method"] == "Llama.cpp"
-    assert record["model_name"] == "Qwen3.8-27B"
+    assert record["model_name"] == "test-vision-model"
     assert record["image_preprocessing_seconds"] is not None
     assert record["model_request_seconds"] is not None
     assert record["post_processing_seconds"] is not None

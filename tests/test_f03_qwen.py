@@ -274,7 +274,7 @@ def test_llamacpp_omits_unsupported_pixel_fields() -> None:
     settings = Settings(
         qwen_base_url="http://127.0.0.1:8092/v1",
         qwen_api_key="local",
-        qwen_model="Qwen3.8-27B",
+        qwen_model="test-vision-model",
         qwen_provider="llamacpp",
         qwen_max_pixels=4_194_304,
         qwen_reasoning_effort="low",
@@ -289,6 +289,7 @@ def test_llamacpp_omits_unsupported_pixel_fields() -> None:
 
 
 def test_missing_configuration_fails_before_request() -> None:
+    assert Settings(_env_file=None).qwen_model == ""
     completions = FakeCompletions()
     client = cast(AsyncOpenAI, FakeClient(completions))
 
