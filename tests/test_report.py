@@ -67,11 +67,18 @@ def test_single_model_request_shares_the_injected_snapshot(monkeypatch):
         "additional_findings": [],
     }
     completions = FakeCompletions(
-        responses=[json.dumps(open_payload, ensure_ascii=False), classified]
+        responses=[
+            json.dumps({"requests": [], "report": open_payload}, ensure_ascii=False),
+            classified,
+        ]
     )
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kwargs: FakeClient(completions))
     result = asyncio.run(
-        analyze(prepared_image(), rule_catalog=catalog, settings=configured_settings())
+        analyze(
+            prepared_image(),
+            rule_catalog=catalog,
+            settings=configured_settings().model_copy(update={"agent_protocol": "structured"}),
+        )
     )
     assert len(completions.calls) == 2
     open_request, request = completions.calls

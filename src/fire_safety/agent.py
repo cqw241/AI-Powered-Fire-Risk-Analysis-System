@@ -93,6 +93,33 @@ async def investigate(
     if protocol == "native":
         settings = settings.model_copy(update={"agent_native_format": response_format})
     run.protocol = protocol
+
+    # ``off`` remains the explicit and capability-fallback single-pass path.
+    # The open-investigation/classification split is only available when the
+    # endpoint has a verified structured or native protocol.
+    if protocol == "off":
+        run.mode = "single_pass"
+        if (
+            settings.agent_protocol == "auto"
+            and settings.analysis_mode == "agent"
+            and settings.agent_max_requests > 1
+            and settings.agent_max_crops
+        ):
+            run.review_error = "unsupported_endpoint"
+        turn = await request_turn(
+            image,
+            settings=settings,
+            rule_catalog=catalog,
+            run=run,
+            history=[],
+            protocol="off",
+            remaining_crops=0,
+            phase="combined",
+        )
+        if turn.report is None:
+            raise invalid("missing_report")
+        return turn.report
+
     run.mode = "agent"
     deadline = run.started + settings.qwen_timeout_seconds
     tokens = settings.qwen_max_tokens

@@ -254,8 +254,9 @@ def test_no_budget_before_first_request(monkeypatch, turn):
 
 def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
     cfg = settings("auto", agent_capability_dir=tmp_path, analysis_mode="agent")
-    result, run, calls = exercise(monkeypatch, turn["report"], turn["report"], config=cfg)
-    assert len(calls) == 2 and result.review_error is None
+    result, run, calls = exercise(monkeypatch, turn["report"], config=cfg)
+    assert len(calls) == 1 and result.review_error == "unsupported_endpoint"
+    assert result.mode == "single_pass" and run.mode == "single_pass"
     assert run.protocol == "off" and "tools" not in calls[0]
     record_capability(cfg, "native")
     assert select_protocol(cfg) == "native"
@@ -273,6 +274,18 @@ def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
     record_capability(cfg, "structured")
     assert select_protocol(cfg) == "structured"
     assert "test-vision-model" not in next(tmp_path.iterdir()).read_text()
+
+
+def test_explicit_off_and_single_pass_limits_use_one_request(monkeypatch, turn):
+    for config in (
+        settings("off", agent_max_requests=1),
+        settings("auto", analysis_mode="single_pass"),
+        settings("auto", agent_max_crops=0),
+    ):
+        result, run, calls = exercise(monkeypatch, turn["report"], config=config)
+        assert len(calls) == 1
+        assert result.mode == "single_pass" and run.mode == "single_pass"
+        assert run.attempts[0]["phase"] == "combined"
 
 
 @pytest.fixture

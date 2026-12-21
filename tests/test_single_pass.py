@@ -74,11 +74,14 @@ def test_open_investigation_then_classification_provider_and_snapshot(
         "additional_regions": [],
         "additional_findings": [],
     }
+    open_turn = {"requests": [], "report": opened}
     completions = FakeCompletions(
-        responses=[json.dumps(opened, ensure_ascii=False), classified] * 2
+        responses=[json.dumps(open_turn, ensure_ascii=False), classified] * 2
     )
     install(monkeypatch, completions)
-    settings = configured_settings().model_copy(update={"qwen_provider": provider})
+    settings = configured_settings().model_copy(
+        update={"qwen_provider": provider, "agent_protocol": "structured"}
+    )
     catalog = load_risk_pack_catalog().model_copy(deep=True)
     runs = []
     for definition in ("仅第一版目录", "仅第二版目录"):
@@ -92,7 +95,7 @@ def test_open_investigation_then_classification_provider_and_snapshot(
         check_events(run, "completed")
         assert len(completions.calls) == len(runs) * 2
         open_request, request = completions.calls[-2:]
-        assert open_request["response_format"]["json_schema"]["name"] == "open_investigation"
+        assert open_request["response_format"]["json_schema"]["name"] == "agent_turn"
         assert "PASSAGE_OBSTRUCTED" not in open_request["messages"][0]["content"]
         assert "PASSAGE_OBSTRUCTED" not in json.dumps(open_request["messages"], ensure_ascii=False)
         assert request["response_format"]["json_schema"]["name"] == "classification"
@@ -309,9 +312,14 @@ def test_drawing_failure_and_redacted_trace(tmp_path, monkeypatch, visual):
     }
     install(
         monkeypatch,
-        FakeCompletions(responses=[json.dumps(opened, ensure_ascii=False), classified]),
+        FakeCompletions(
+            responses=[
+                json.dumps({"requests": [], "report": opened}, ensure_ascii=False),
+                classified,
+            ]
+        ),
     )
-    settings = configured_settings()
+    settings = configured_settings().model_copy(update={"agent_protocol": "structured"})
     settings.call_log_path = tmp_path / "calls.jsonl"
     image = tmp_path / "private.png"
     image.write_bytes(prepared_image().image_bytes)
@@ -413,9 +421,8 @@ def test_frozen_holdout_and_contract(monkeypatch, visual):
     install(monkeypatch, completions)
     run = Run()
     asyncio.run(analyze(prepared_image(), settings=settings, run=run))
-    assert [attempt["phase"] for attempt in run.attempts] == ["open", "classify"]
-    assert "PASSAGE_OBSTRUCTED" not in completions.calls[0]["messages"][0]["content"]
-    assert completions.calls[1]["response_format"]["json_schema"]["name"] == "classification"
+    assert [attempt["phase"] for attempt in run.attempts] == ["combined"]
+    assert completions.calls[0]["response_format"]["json_schema"]["name"] == "single_pass"
     assert run.snapshot_id.endswith(spec["snapshot_sha256"])
 
 
