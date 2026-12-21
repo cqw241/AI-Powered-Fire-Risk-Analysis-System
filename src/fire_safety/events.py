@@ -38,6 +38,7 @@ class Run:
     mode: str = "single_pass"
     focus: str | None = None
     protocol: str = "off"
+    current_phase: str = "open"
     attempts: list[dict] = field(default_factory=list)
     tools: list[ToolResult] = field(default_factory=list)
     review_error: str | None = None

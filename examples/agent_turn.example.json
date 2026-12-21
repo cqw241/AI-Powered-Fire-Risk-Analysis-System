@@ -38,17 +38,28 @@
     "findings": [
       {
         "finding_id": "F1",
-        "title": "走廊堆物占道",
+        "title": "走廊纸箱堆妨碍通行和消防设施取用",
         "evidence": [
           {
             "evidence_id": "E1",
             "view_id": "original",
             "text": "纸箱堆占据走廊大半宽度，行人仅能从一侧绕行。",
-            "role": "basis",
             "scope": "region",
             "region_ids": [
               "R1"
-            ]
+            ],
+            "role": "basis"
+          },
+          {
+            "evidence_id": "E2",
+            "view_id": "original",
+            "text": "同一堆纸箱紧贴消火栓箱门下半部，挡住向外开启的路径。",
+            "scope": "region",
+            "region_ids": [
+              "R1",
+              "R2"
+            ],
+            "role": "basis"
           },
           {
             "evidence_id": "E3",
@@ -60,37 +71,8 @@
           }
         ],
         "verdict": "risk",
-        "rationale": "纸箱已挤占行人通行空间，影响撤离。走廊法定用途仍需确认。",
-        "risk_priority": "high",
-        "candidates": [
-          {
-            "issue_code": "PASSAGE_OBSTRUCTED",
-            "evidence_ids": [
-              "E1"
-            ]
-          }
-        ]
-      },
-      {
-        "finding_id": "F2",
-        "title": "消火栓箱门能否开启",
-        "evidence": [
-          {
-            "evidence_id": "E2",
-            "view_id": "original",
-            "text": "纸箱靠近箱门，底部间隙看不清。",
-            "role": "unknown",
-            "scope": "region",
-            "region_ids": [
-              "R1",
-              "R2"
-            ]
-          }
-        ],
-        "verdict": "pending",
-        "rationale": "原图无法分辨纸箱是否挡住箱门的开启路径。",
-        "risk_priority": null,
-        "candidates": []
+        "rationale": "纸箱压缩了通行空间并挡住消火栓箱门，可能延误人员撤离和取用水带。走廊法定用途影响条款适用，现场受阻已可见。",
+        "risk_priority": "high"
       }
     ]
   }

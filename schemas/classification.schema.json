@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "CandidateRef": {
+      "additionalProperties": false,
+      "properties": {
+        "issue_code": {
+          "minLength": 1,
+          "title": "Issue Code",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "issue_code",
+        "evidence_ids"
+      ],
+      "title": "CandidateRef",
+      "type": "object"
+    },
+    "FindingClassification": {
+      "additionalProperties": false,
+      "description": "Issue-code mapping for one finding from the open investigation.",
+      "properties": {
+        "finding_id": {
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/CandidateRef"
+          },
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "finding_id",
+        "candidates"
+      ],
+      "title": "FindingClassification",
+      "type": "object"
+    },
+    "FindingStatus": {
+      "enum": [
+        "risk",
+        "pending",
+        "excluded"
+      ],
+      "title": "FindingStatus",
+      "type": "string"
+    },
+    "Observation": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "minLength": 1,
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "view_id": {
+          "minLength": 1,
+          "title": "View Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "basis",
+            "counterevidence",
+            "unknown"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "region",
+            "scene"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "region_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Region Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "view_id",
+        "text",
+        "role",
+        "scope",
+        "region_ids"
+      ],
+      "title": "Observation",
+      "type": "object"
+    },
+    "ObservedFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "finding_id": {
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Observation"
+          },
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "verdict": {
+          "$ref": "#/$defs/FindingStatus"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "risk_priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RiskPriority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/CandidateRef"
+          },
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "finding_id",
+        "title",
+        "evidence",
+        "verdict",
+        "rationale",
+        "risk_priority",
+        "candidates"
+      ],
+      "title": "ObservedFinding",
+      "type": "object"
+    },
+    "ObservedRegion": {
+      "additionalProperties": false,
+      "properties": {
+        "region_id": {
+          "minLength": 1,
+          "title": "Region Id",
+          "type": "string"
+        },
+        "bbox_1000": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Bbox 1000",
+          "type": "array"
+        }
+      },
+      "required": [
+        "region_id",
+        "bbox_1000"
+      ],
+      "title": "ObservedRegion",
+      "type": "object"
+    },
+    "RiskPriority": {
+      "description": "Allowed visual risk priority values.",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "RiskPriority",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Classifications plus newly discovered, independently evidenced findings.",
+  "properties": {
+    "classifications": {
+      "items": {
+        "$ref": "#/$defs/FindingClassification"
+      },
+      "title": "Classifications",
+      "type": "array"
+    },
+    "additional_regions": {
+      "items": {
+        "$ref": "#/$defs/ObservedRegion"
+      },
+      "title": "Additional Regions",
+      "type": "array"
+    },
+    "additional_findings": {
+      "items": {
+        "$ref": "#/$defs/ObservedFinding"
+      },
+      "title": "Additional Findings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "classifications",
+    "additional_regions",
+    "additional_findings"
+  ],
+  "title": "ClassificationResult",
+  "type": "object"
+}

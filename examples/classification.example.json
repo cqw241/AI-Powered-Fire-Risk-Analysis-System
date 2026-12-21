@@ -1,0 +1,23 @@
+{
+  "classifications": [
+    {
+      "finding_id": "F1",
+      "candidates": [
+        {
+          "issue_code": "PASSAGE_OBSTRUCTED",
+          "evidence_ids": [
+            "E1"
+          ]
+        },
+        {
+          "issue_code": "HYDRANT_OBSTRUCTED",
+          "evidence_ids": [
+            "E2"
+          ]
+        }
+      ]
+    }
+  ],
+  "additional_regions": [],
+  "additional_findings": []
+}

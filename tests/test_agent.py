@@ -46,6 +46,7 @@ class Stream:
         self.calls = []
         self.answers = iter(answers)
         self.used = used
+        self.open_report = None
 
     async def create(self, **kwargs):
         self.calls.append(kwargs)
@@ -54,6 +55,35 @@ class Stream:
             raise value
         if value is None:
             await asyncio.sleep(30)
+        schema_name = kwargs.get("response_format", {}).get("json_schema", {}).get("name")
+        if schema_name in {"open_investigation", "agent_turn"}:
+            wrapped = isinstance(value, dict) and "requests" in value
+            source = value.get("report") if wrapped else value
+            if isinstance(source, dict) and "findings" in source:
+                self.open_report = source
+                opened = {
+                    **source,
+                    "findings": [
+                        {key: item for key, item in finding.items() if key != "candidates"}
+                        for finding in source["findings"]
+                    ],
+                }
+                if schema_name == "agent_turn":
+                    value = {
+                        "requests": value.get("requests", []) if wrapped else [],
+                        "report": opened,
+                    }
+                else:
+                    value = opened
+        elif schema_name == "classification" and self.open_report is not None:
+            value = {
+                "classifications": [
+                    {"finding_id": f["finding_id"], "candidates": f.get("candidates", [])}
+                    for f in self.open_report["findings"]
+                ],
+                "additional_regions": [],
+                "additional_findings": [],
+            }
         return FakeChunkStream(
             [json.dumps(value)], SimpleNamespace(completion_tokens=self.used, prompt_tokens=300)
         )
@@ -79,26 +109,29 @@ def test_review_with_two_crops(turn, monkeypatch):
     import copy
 
     final = copy.deepcopy(turn["report"])
-    hydrant = final["findings"][1]
+    hydrant = final["findings"][0]
     hydrant.update(
         verdict="risk",
         risk_priority="high",
         rationale="纸箱阻止箱门开启，影响取用。",
         candidates=[dict(issue_code="HYDRANT_OBSTRUCTED", evidence_ids=["E2"])],
     )
-    e = hydrant["evidence"][0]
+    e = hydrant["evidence"][1]
     e.update(view_id="crop-1", region_ids=["R2"], role="basis", text="纸箱挡住箱门。")
     final["regions"][1]["bbox_1000"] = [0, 0, 1000, 1000]
-    result, run, calls = exercise(monkeypatch, turn, final, config=settings(agent_max_crops=2))
+    result, run, calls = exercise(
+        monkeypatch, turn, final, final, config=settings(agent_max_crops=2)
+    )
     assert result.status == "completed" and result.mode == "agent" and not result.review_error
     assert len(result.tools) == 2
-    assert len(run.outputs) == 2 and run.outputs[0] != run.outputs[1]
+    assert len(run.outputs) == 3 and run.outputs[0] != run.outputs[1]
     assert calls[1]["max_tokens"] == 8092
     content = calls[1]["messages"][-1]["content"]
     assert sum(part["type"] == "image_url" for part in content) == 2
-    assert "HYDRANT_OBSTRUCTED" in content[-1]["text"]
-    assert result.findings[1].evidence[0].bboxes == [[300, 100, 900, 900]]
-    assert "HYDRANT_OBSTRUCTED" in result.findings[1].rules.suggested_issue_codes
+    assert "HYDRANT_OBSTRUCTED" not in json.dumps(calls[0]["messages"])
+    assert "HYDRANT_OBSTRUCTED" in json.dumps(calls[2]["messages"])
+    assert result.findings[0].evidence[1].bboxes == [[300, 100, 900, 900]]
+    assert "HYDRANT_OBSTRUCTED" in result.findings[0].rules.suggested_issue_codes
     assert "crop-1" in render_result_html(result)
     assert run.attempts[0]["attempt_id"] != run.attempts[1]["attempt_id"]
     assert "base64" not in json.dumps(run.audit())
@@ -162,24 +195,29 @@ def test_failed_review_preserves_first_pass(monkeypatch, turn, failure):
     duplicate = dict(turn["report"], findings=turn["report"]["findings"] * 2)
     outcomes = {"timeout": TimeoutError(), "invalid": {}, "more": turn, "duplicate": duplicate}
     answer = outcomes[failure]
-    result, run, calls = exercise(monkeypatch, turn, answer, config=settings(agent_max_requests=2))
+    result, run, calls = exercise(
+        monkeypatch, turn, answer, turn, config=settings(agent_max_requests=3)
+    )
+    if failure == "more":
+        assert len(calls) == 3 and result.findings and not result.review_error
+        assert result.findings[0].rules.suggested_issue_codes == []
+        return
     assert len(calls) == 2 and result.findings and result.review_error
-    assert result.findings[0].rules.suggested_issue_codes == ["PASSAGE_OBSTRUCTED"]
-    assert result.findings[1].status == "pending" and not result.findings[1].rules.actions
+    assert not result.findings[0].rules.suggested_issue_codes
     assert "XFF-60-1-4" not in render_result_html(result)
     turn["report"]["findings"] = []
-    result, _, _ = exercise(monkeypatch, turn, answer, config=settings(agent_max_requests=2))
+    result, _, _ = exercise(monkeypatch, turn, answer, config=settings(agent_max_requests=3))
     assert result.status == "needs_evidence"
 
 
 def test_clear_and_inconclusive(monkeypatch, turn):
     turn.update(requests=[])
     turn["report"]["findings"] = []
-    result, _, calls = exercise(monkeypatch, turn)
-    assert result.status == "no_findings" and len(calls) == 1
+    result, _, calls = exercise(monkeypatch, turn, turn)
+    assert result.status == "no_findings" and len(calls) == 2
     turn["report"]["retake"] = ["请正对遮挡区域补拍"]
-    result, _, calls = exercise(monkeypatch, turn)
-    assert result.status == "needs_evidence" and len(calls) == 1
+    result, _, calls = exercise(monkeypatch, turn, turn)
+    assert result.status == "needs_evidence" and len(calls) == 2
 
 
 def test_cancel_second_request(monkeypatch, turn):
@@ -216,8 +254,8 @@ def test_no_budget_before_first_request(monkeypatch, turn):
 
 def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
     cfg = settings("auto", agent_capability_dir=tmp_path, analysis_mode="agent")
-    result, run, calls = exercise(monkeypatch, turn["report"], config=cfg)
-    assert len(calls) == 1 and result.review_error == "unsupported_endpoint"
+    result, run, calls = exercise(monkeypatch, turn["report"], turn["report"], config=cfg)
+    assert len(calls) == 2 and result.review_error is None
     assert run.protocol == "off" and "tools" not in calls[0]
     record_capability(cfg, "native")
     assert select_protocol(cfg) == "native"
@@ -252,17 +290,29 @@ def test_probe_records_only_a_verified_round_trip(monkeypatch, tmp_path, turn, p
     light = dict(turn, report=None)
     report = dict(turn["report"], findings=[], regions=[], scene_summary="局部视图 crop-1 红色圆形")
     final = dict(requests=[], report=report)
+    classification = {
+        "classifications": [],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
     stub = Stream(
-        [light, final, light, dict(final, report=dict(report, scene_summary="crop-1 蓝圆"))]
+        [
+            light,
+            final,
+            classification,
+            light,
+            dict(final, report=dict(report, scene_summary="crop-1 蓝圆")),
+            classification,
+        ]
     )
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kw: FakeClient(stub))
     asyncio.run(probe.main("structured"))
     assert select_protocol(cfg) == "structured"
-    assert len(stub.calls) == 2
+    assert len(stub.calls) == 3
     record_capability(cfg, "native")
     with pytest.raises(SystemExit, match="未通过"):
         asyncio.run(probe.main("structured"))
-    assert len(stub.calls) == 4 and select_protocol(cfg) == "native"
+    assert len(stub.calls) == 6 and select_protocol(cfg) == "native"
 
 
 def test_probe_tolerates_captions_but_rejects_ambiguous_answers(probe):
@@ -302,11 +352,11 @@ def test_auto_rejects_incompatible_records_and_respects_explicit_settings(tmp_pa
 def test_lightweight_turns_and_last_complete_checkpoint(monkeypatch, turn):
     req = turn["requests"][0]
     light = dict(requests=[dict(req, bbox_1000=[0, 0, 300, 400])], report=None)
-    result, run, calls = exercise(monkeypatch, turn, light, light)
-    assert len(calls) == 3 and len(result.tools) == 2
-    assert result.review_error == "duplicate_tool" and result.status == "completed"
+    result, run, calls = exercise(monkeypatch, turn, light, turn["report"], turn["report"])
+    assert len(calls) == 4 and len(result.tools) == 2
+    assert result.review_error is None and result.status == "completed"
     assert result.findings[0].title == turn["report"]["findings"][0]["title"]
-    assert [c["max_tokens"] for c in calls] == [8192, 8092, 7992]
+    assert [c["max_tokens"] for c in calls] == [8192, 8092, 7992, 7892]
     assert "第 3 轮" in render_loading_html(
         next(e for e in run.events if e.type == "request_started" and e.attempt_id.endswith(":3"))
     )
@@ -314,8 +364,10 @@ def test_lightweight_turns_and_last_complete_checkpoint(monkeypatch, turn):
 
 def test_structured_round_trip_without_intermediate_report(monkeypatch, turn):
     light = dict(turn, report=None)
-    result, run, calls = exercise(monkeypatch, light, dict(turn, requests=[]))
-    assert result.status == "completed" and not result.review_error and len(calls) == 2
+    result, run, calls = exercise(
+        monkeypatch, light, dict(turn, requests=[]), dict(turn, requests=[])
+    )
+    assert result.status == "completed" and not result.review_error and len(calls) == 3
     assert all("tools" not in call for call in calls)
     assert run.protocol == "structured"
     result, _, _ = exercise(monkeypatch, light, TimeoutError())
@@ -388,7 +440,17 @@ def test_native_probe_and_auto_reuse(monkeypatch, turn, tmp_path, probe, fmt):
     args = json.dumps(dict(question="核实图形", bbox_1000=[500, 0, 1000, 1000]))
     step = native_response({"tool_calls": [fragment(0, "a", args)]})
     final = native_response({"content": json.dumps(report)}, finish="stop")
-    calls = install_native_streams(monkeypatch, step, final, step, final)
+    classification = native_response(
+        {
+            "content": json.dumps(
+                {"classifications": [], "additional_regions": [], "additional_findings": []}
+            )
+        },
+        finish="stop",
+    )
+    calls = install_native_streams(
+        monkeypatch, step, final, classification, step, final, classification
+    )
     asyncio.run(probe.main("native", fmt))
     assert json.loads(capability_path(cfg).read_text()) == {
         "protocol": "native",
@@ -397,13 +459,13 @@ def test_native_probe_and_auto_reuse(monkeypatch, turn, tmp_path, probe, fmt):
     run = Run()
     result = asyncio.run(
         analyze(
-            prepared_image(), run=run, settings=cfg.model_copy(update={"agent_max_requests": 2})
+            prepared_image(), run=run, settings=cfg.model_copy(update={"agent_max_requests": 3})
         )
     )
     assert not result.failure and len(result.tools) == 1 and run.protocol == "native"
-    assert [a["response_format"] for a in run.attempts] == [fmt, "json_schema"]
-    assert len(calls) == 4
-    for call in calls[:3]:
+    assert [a["response_format"] for a in run.attempts] == [fmt, "json_schema", "json_schema"]
+    assert len(calls) == 6
+    for call in calls[:2]:
         assert call["tool_choice"] == "auto"
         if fmt == "prompt":
             assert "response_format" not in call
@@ -432,22 +494,38 @@ def test_native_ui_and_audit(monkeypatch, turn, tmp_path):
     image = tmp_path / "image.png"
     image.write_bytes(prepared_image().image_bytes)
     cfg = settings("native", qwen_provider="openai", call_log_path=tmp_path / "calls.jsonl")
+    report = turn["report"]
+    opened = {
+        **report,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in report["findings"]
+        ],
+    }
+    classification = {
+        "classifications": [
+            {"finding_id": f["finding_id"], "candidates": []}
+            for f in report["findings"]
+        ],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
     calls = install_native_streams(
         monkeypatch,
         native_response({"tool_calls": [fragment(0, "a", crop_args())]}),
         native_response({"tool_calls": [fragment(0, "b", crop_args(400))]}, used=250),
-        native_response({"content": json.dumps(turn["report"])}, finish="stop"),
+        native_response({"content": json.dumps(opened)}, finish="stop"),
+        native_response({"content": json.dumps(classification)}, finish="stop"),
     )
     annotated, body = asyncio.run(ui._run_analysis_event(str(image), cfg))
-    assert annotated is not None and len(calls) == 3
-    assert all(f"第 {i} 轮" in body for i in (1, 2, 3))
-    assert body.count("工具调用记录") == 2 and body.count("模型输出原文") == 1
+    assert annotated is not None and len(calls) == 4
+    assert body.count("工具调用记录") == 2 and body.count("模型输出原文") == 2
     assert "复核材料 · 2 项" in body and "crop-2" in body
     raw = cfg.call_log_path.read_text(encoding="utf8")
     record = json.loads(raw)
     assert record["protocol"] == "native" and record["status"] == "completed"
-    assert [a["tool_calls"] for a in record["attempts"]] == [1, 1, 0]
-    assert record["prompt_tokens"] == 30 and record["completion_tokens"] == 450
+    assert [a["tool_calls"] for a in record["attempts"]] == [1, 1, 0, 0]
+    assert record["prompt_tokens"] == 40 and record["completion_tokens"] == 550
     assert "核实遮挡" not in raw and "base64" not in raw and "scene_summary" not in raw
 
 
@@ -468,13 +546,45 @@ def test_real_sdk_interleaved_calls_three_rounds(monkeypatch, turn):
     second = native_response({"tool_calls": [fragment(0, "c", crop_args(600))]}, used=250)
     report = turn["report"]
     report["findings"] = report["findings"][:1]
-    report["findings"][0]["evidence"][0].update(view_id="crop-3")
-    report["regions"][0]["bbox_1000"] = [0, 0, 1000, 1000]
+    report["findings"][0]["evidence"][0].update(view_id="crop-3", region_ids=["R3"])
+    report["regions"].append({"region_id": "R3", "bbox_1000": [0, 0, 1000, 1000]})
     final = native_response({"content": json.dumps(report)}, finish="stop")
-    result, run, calls = native_run(monkeypatch, first, second, final, agent_max_requests=3)
-    assert result.status == "completed" and not result.review_error
+    open_report = {
+        **report,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in report["findings"]
+        ],
+    }
+    classification = native_response(
+        {
+            "content": json.dumps(
+                {
+                    "classifications": [
+                        {
+                            "finding_id": finding["finding_id"],
+                            "candidates": finding.get("candidates", []),
+                        }
+                        for finding in report["findings"]
+                    ],
+                    "additional_regions": [],
+                    "additional_findings": [],
+                }
+            )
+        },
+        finish="stop",
+    )
+    final = native_response({"content": json.dumps(open_report)}, finish="stop")
+    result, run, calls = native_run(
+        monkeypatch, first, second, final, classification, agent_max_requests=4
+    )
+    assert result.status == "completed" and not result.review_error, (
+        result.failure,
+        run.review_error,
+        [attempt.get("phase") for attempt in run.attempts],
+    )
     assert result.findings[0].evidence[0].bboxes == [[600, 0, 800, 500]]
-    assert [c["max_tokens"] for c in calls] == [8192, 8092, 7842]
+    assert [c["max_tokens"] for c in calls] == [8192, 8092, 7842, 7742]
     assert calls[0]["tools"][0]["function"]["parameters"] == schema
     assert calls[1]["tool_choice"] == "auto" and "tools" not in calls[2]
     messages = calls[2]["messages"]
@@ -493,8 +603,8 @@ def test_real_sdk_interleaved_calls_three_rounds(monkeypatch, turn):
     assert [m["id"] for m in messages[2]["tool_calls"]] == ["a", "b"]
     assert [t.target for t in result.tools] == ["crop-1", "crop-2", "crop-3"]
     assert json.dumps(messages).count("base64,") == 4
-    assert json.dumps(messages).count("PASSAGE_OBSTRUCTED") == 1
-    assert len(run.outputs) == 3 and "tool_calls" in run.outputs[0]
+    assert json.dumps(messages).count("PASSAGE_OBSTRUCTED") == 0
+    assert len(run.outputs) == 4 and "tool_calls" in run.outputs[0]
     audit = json.dumps(run.audit(), ensure_ascii=False)
     assert "核实遮挡" not in audit and "base64" not in audit and "fake" not in audit
 
@@ -526,9 +636,26 @@ def test_native_invalid_batch_never_executes(monkeypatch, stream):
 
 
 def test_native_direct_answer_and_budget_stop(monkeypatch, turn):
-    final = native_response({"content": json.dumps(turn["report"])}, finish="stop")
-    result, run, calls = native_run(monkeypatch, final)
-    assert result.status == "completed" and len(calls) == 1 and "tools" in calls[0]
+    report = turn["report"]
+    opened = {
+        **report,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in report["findings"]
+        ],
+    }
+    classification = {
+        "classifications": [
+            {"finding_id": f["finding_id"], "candidates": []}
+            for f in report["findings"]
+        ],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
+    final = native_response({"content": json.dumps(opened)}, finish="stop")
+    classified = native_response({"content": json.dumps(classification)}, finish="stop")
+    result, run, calls = native_run(monkeypatch, final, classified)
+    assert result.status == "completed" and len(calls) == 2 and "tools" in calls[0]
     step = native_response({"tool_calls": [fragment(0, "a", crop_args())]})
     result, run, calls = native_run(monkeypatch, step, step, agent_max_crops=1)
     assert result.status == "invalid_model_output" and len(result.tools) == 1

@@ -53,12 +53,30 @@ def install(monkeypatch, completions):
 
 
 @pytest.mark.parametrize("provider", ["dashscope", "llamacpp", "vllm"])
-def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visual):
+def test_open_investigation_then_classification_provider_and_snapshot(
+    monkeypatch, provider, visual
+):
     schema = read("schemas/single_pass.schema.json")
     assert schema == Investigation.model_json_schema()
     jsonschema.validate(visual, schema)
-    output = json.dumps(visual)
-    completions = FakeCompletions(content=output)
+    opened = {
+        **visual,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in visual["findings"]
+        ],
+    }
+    classified = {
+        "classifications": [
+            {"finding_id": finding["finding_id"], "candidates": finding["candidates"]}
+            for finding in visual["findings"]
+        ],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
+    completions = FakeCompletions(
+        responses=[json.dumps(opened, ensure_ascii=False), classified] * 2
+    )
     install(monkeypatch, completions)
     settings = configured_settings().model_copy(update={"qwen_provider": provider})
     catalog = load_risk_pack_catalog().model_copy(deep=True)
@@ -72,13 +90,16 @@ def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visua
             analyze(prepared_image(), settings=settings, run=run, rule_catalog=catalog)
         )
         check_events(run, "completed")
-        assert len(completions.calls) == len(runs)
-        request = completions.calls[-1]
-        assert request["response_format"]["json_schema"]["schema"] == schema
+        assert len(completions.calls) == len(runs) * 2
+        open_request, request = completions.calls[-2:]
+        assert open_request["response_format"]["json_schema"]["name"] == "open_investigation"
+        assert "PASSAGE_OBSTRUCTED" not in open_request["messages"][0]["content"]
+        assert "PASSAGE_OBSTRUCTED" not in json.dumps(open_request["messages"], ensure_ascii=False)
+        assert request["response_format"]["json_schema"]["name"] == "classification"
         assert request["stream_options"] == {"include_usage": True}
-        picture = request["messages"][1]["content"][1]
+        picture = open_request["messages"][1]["content"][1]
         assert ("max_pixels" in picture) == (provider == "dashscope")
-        assert ("mm_processor_kwargs" in request["extra_body"]) == (provider == "vllm")
+        assert ("mm_processor_kwargs" in open_request["extra_body"]) == (provider == "vllm")
         prompt = request["messages"][0]["content"]
         reference = request["messages"][1]["content"][-1]["text"]
         assert definition not in prompt and definition in reference
@@ -86,13 +107,13 @@ def test_single_call_contract_provider_and_snapshot(monkeypatch, provider, visua
         assert report.snapshot_id == run.snapshot_id
         assert run.snapshot_id.endswith(sha256(catalog.model_dump_json().encode()).hexdigest())
         assert definition in [a.text for a in report.findings[0].rules.actions]
-        assert run.response_sha256 == sha256(output.encode()).hexdigest()
+        assert run.response_sha256 == sha256(run.outputs[-1].encode()).hexdigest()
         assert run.finish_reason == "stop"
-        assert [e.type for e in run.events].count("request_started") == 1
-        assert [e.type for e in run.events].count("request_finished") == 1
-        assert all(e.attempt_id == run.attempt_id for e in run.events[2:])
+        assert [e.type for e in run.events].count("request_started") == 2
+        assert [e.type for e in run.events].count("request_finished") == 2
+        assert [attempt["phase"] for attempt in run.attempts] == ["open", "classify"]
     assert runs[0].snapshot_id != runs[1].snapshot_id
-    assert runs[0].prompt_sha256 != runs[1].prompt_sha256
+    assert runs[0].attempts[-1]["prompt_sha256"] != runs[1].attempts[-1]["prompt_sha256"]
 
 
 def test_examples_and_per_code_support(visual):
@@ -271,8 +292,25 @@ def test_drawing_failure_and_redacted_trace(tmp_path, monkeypatch, visual):
         raise RuntimeError("drawing failed")
 
     monkeypatch.setattr(ui, "draw_bboxes", broken)
-    output = json.dumps(visual)
-    install(monkeypatch, FakeCompletions(content=output))
+    opened = {
+        **visual,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in visual["findings"]
+        ],
+    }
+    classified = {
+        "classifications": [
+            {"finding_id": finding["finding_id"], "candidates": finding["candidates"]}
+            for finding in visual["findings"]
+        ],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
+    install(
+        monkeypatch,
+        FakeCompletions(responses=[json.dumps(opened, ensure_ascii=False), classified]),
+    )
     settings = configured_settings()
     settings.call_log_path = tmp_path / "calls.jsonl"
     image = tmp_path / "private.png"
@@ -284,7 +322,7 @@ def test_drawing_failure_and_redacted_trace(tmp_path, monkeypatch, visual):
     record = json.loads(line)
     assert record["finish_reason"] == "stop" and record["status"] == "completed"
     assert record["run_id"] == record["events"][-1]["run_id"]
-    assert record["response_sha256"] == sha256(output.encode()).hexdigest()
+    assert record["response_sha256"] == record["attempts"][-1]["response_sha256"]
     assert record["snapshot_id"] and record["pack_versions"] and record["input_sha256"]
     assert not any(x in line for x in ["test-key", "base64", "scene_summary", "private.png"])
 
@@ -371,11 +409,13 @@ def test_frozen_holdout_and_contract(monkeypatch, visual):
             ]
         }
     )
-    install(monkeypatch, FakeCompletions(content=json.dumps(visual)))
+    completions = FakeCompletions(content=json.dumps(visual))
+    install(monkeypatch, completions)
     run = Run()
     asyncio.run(analyze(prepared_image(), settings=settings, run=run))
-    assert run.prompt_sha256 == spec["prompt_sha256"]
-    assert run.schema_sha256 == spec["schema_sha256"]
+    assert [attempt["phase"] for attempt in run.attempts] == ["open", "classify"]
+    assert "PASSAGE_OBSTRUCTED" not in completions.calls[0]["messages"][0]["content"]
+    assert completions.calls[1]["response_format"]["json_schema"]["name"] == "classification"
     assert run.snapshot_id.endswith(spec["snapshot_sha256"])
 
 

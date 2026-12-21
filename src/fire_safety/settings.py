@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     analysis_mode: Literal["single_pass", "agent"] | None = None
     agent_protocol: Literal["auto", "off", "structured", "native"] = "auto"
     agent_native_format: NativeFormat | None = None
-    agent_max_requests: int = Field(default=4, ge=1)
+    agent_max_requests: int = Field(default=4, ge=2)
     agent_max_crops: int = Field(default=4, ge=0)
     agent_capability_dir: Path = PROJECT_ROOT / ".agent-capabilities"
     qwen_response_format: Literal["json_schema", "json_object"] = "json_schema"

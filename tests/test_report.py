@@ -51,18 +51,36 @@ def test_single_model_request_shares_the_injected_snapshot(monkeypatch):
     payload["findings"][0]["candidates"] = [
         {"issue_code": "PASSAGE_OBSTRUCTED", "evidence_ids": ["E1"]}
     ]
-    completions = FakeCompletions(content=json.dumps(payload))
+    open_payload = {
+        **payload,
+        "findings": [
+            {key: value for key, value in finding.items() if key != "candidates"}
+            for finding in payload["findings"]
+        ],
+    }
+    classified = {
+        "classifications": [
+            {"finding_id": finding["finding_id"], "candidates": finding["candidates"]}
+            for finding in payload["findings"]
+        ],
+        "additional_regions": [],
+        "additional_findings": [],
+    }
+    completions = FakeCompletions(
+        responses=[json.dumps(open_payload, ensure_ascii=False), classified]
+    )
     monkeypatch.setattr(models, "AsyncOpenAI", lambda **kwargs: FakeClient(completions))
     result = asyncio.run(
         analyze(prepared_image(), rule_catalog=catalog, settings=configured_settings())
     )
-    [request] = completions.calls
+    assert len(completions.calls) == 2
+    open_request, request = completions.calls
+    assert "CUSTOM_PROMPT_CODE" not in json.dumps(open_request["messages"], ensure_ascii=False)
     assert item.definition in request["messages"][1]["content"][-1]["text"]
     assert result.snapshot_id.startswith(catalog.catalog_id + "@sha256:")
     [finding] = result.findings
     assert finding.rules.actions[0].text == item.default_action
     assert len(finding.rules.clauses) == 5
-    assert len(completions.calls) == 1
     assert load_risk_pack_catalog().catalog_id == catalog.catalog_id
     assert item not in load_risk_pack_catalog().issue_codes
 
