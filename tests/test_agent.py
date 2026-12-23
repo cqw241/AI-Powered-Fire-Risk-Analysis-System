@@ -1,5 +1,6 @@
 import asyncio
 import json
+import tempfile
 from types import SimpleNamespace
 
 import httpx
@@ -30,14 +31,18 @@ def turn():
 
 
 def settings(protocol="structured", **kwargs):
-    return Settings(
+    config = Settings(
         _env_file=None,
         agent_protocol=protocol,
+        agent_capability_dir=kwargs.pop("agent_capability_dir", tempfile.mkdtemp()),
         **kwargs,
         qwen_api_key="fake",
         qwen_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
         qwen_model="test-vision-model",
     )
+    if protocol in ("structured", "native"):
+        record_capability(config, protocol)
+    return config
 
 
 class Stream:
@@ -351,9 +356,9 @@ def test_protocol_scoped_to_verified_endpoint(monkeypatch, turn, tmp_path):
         ("qwen_model", "other"),
         ("qwen_reasoning_effort", "low"),
         ("agent_max_requests", 1),
-        ("agent_max_crops", 0),
     ]:
         assert select_capability(cfg.model_copy(update={key: value})).protocol == "off"
+    assert select_capability(cfg.model_copy(update={"agent_max_crops": 0})).protocol == "native"
     record_capability(cfg, "structured")
     assert select_capability(cfg).protocol == "structured"
     assert "test-vision-model" not in next(tmp_path.iterdir()).read_text()
@@ -369,6 +374,33 @@ def test_explicit_off_and_single_pass_limits_use_one_request(monkeypatch, turn):
         assert len(calls) == 1
         assert result.mode == "single_pass" and run.mode == "single_pass"
         assert run.attempts[0]["phase"] == "combined"
+
+
+def test_protocol_preflight_and_audit(monkeypatch, turn, tmp_path):
+    missing = settings("structured", agent_capability_dir=tmp_path)
+    missing.agent_capability_dir = tmp_path / "missing"
+    result, run, calls = exercise(monkeypatch, turn["report"], config=missing)
+    assert result.failure.reason == "capability_record_missing_or_invalid" and not calls
+    assert run.audit()["requested_protocol"] == "structured"
+
+    limited = settings("structured", agent_max_requests=1)
+    result, run, calls = exercise(monkeypatch, turn["report"], config=limited)
+    assert result.failure.reason == "insufficient_request_budget" and not calls
+
+    auto = settings("auto", agent_capability_dir=tmp_path / "empty")
+    result, run, calls = exercise(monkeypatch, turn["report"], config=auto)
+    audit = run.audit()
+    assert len(calls) == 1 and audit["requested_protocol"] == "auto"
+    assert audit["selected_protocol"] == "off"
+    assert audit["fallback_reason"] == "capability_record_missing_or_invalid"
+    assert audit["phases"] == ["combined"]
+
+
+def test_zero_crop_budget_keeps_two_stage_analysis(monkeypatch, turn):
+    cfg = settings("structured", agent_max_crops=0)
+    result, run, calls = exercise(monkeypatch, turn["report"], turn["report"], config=cfg)
+    assert not result.failure and len(calls) == 2
+    assert run.audit()["phases"] == ["open", "classify"]
 
 
 @pytest.fixture
@@ -429,7 +461,7 @@ def test_auto_rejects_incompatible_records_and_respects_explicit_settings(tmp_pa
     cfg = settings("auto", agent_capability_dir=tmp_path)
     path = capability_path(cfg)
     path.write_text(json.dumps({"protocol": "native", "response_format": "json_schema"}))
-    assert select_capability(cfg) == ("native", "json_schema")
+    assert select_capability(cfg)[:2] == ("native", "json_schema")
     override = cfg.model_copy(update={"agent_native_format": "prompt"})
     assert select_capability(override).protocol == "off"
     for record in (
@@ -439,10 +471,8 @@ def test_auto_rejects_incompatible_records_and_respects_explicit_settings(tmp_pa
     ):
         path.write_text(json.dumps(record))
         assert select_capability(cfg).protocol == "off"
-    assert select_capability(override.model_copy(update={"agent_protocol": "native"})) == (
-        "native",
-        "prompt",
-    )
+    explicit = select_capability(override.model_copy(update={"agent_protocol": "native"}))
+    assert explicit.protocol == "off" and explicit.fallback_reason == "capability_record_mismatch"
 
 
 def test_lightweight_turns_and_last_complete_checkpoint(monkeypatch, turn):

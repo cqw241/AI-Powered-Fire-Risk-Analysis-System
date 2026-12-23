@@ -37,6 +37,8 @@ class Run:
     failure: Failure | None = None
     focus: str | None = None
     protocol: str = "off"
+    requested_protocol: str = "auto"
+    fallback_reason: str | None = None
     attempts: list[dict] = field(default_factory=list)
     tools: list[ToolResult] = field(default_factory=list)
     review_error: str | None = None
@@ -81,6 +83,10 @@ class Run:
             "retryable": self.failure.retryable if self.failure else None,
             "mode": self.mode,
             "protocol": self.protocol,
+            "requested_protocol": self.requested_protocol,
+            "selected_protocol": self.protocol,
+            "fallback_reason": self.fallback_reason,
+            "phases": [attempt.get("phase") for attempt in self.attempts],
             "attempts": self.attempts,
             "tools": [t.model_dump() for t in self.tools],
             "review_error": self.review_error,

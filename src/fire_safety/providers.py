@@ -14,6 +14,7 @@ Protocol = Literal["off", "structured", "native"]
 class Capability(NamedTuple):
     protocol: Protocol
     response_format: NativeFormat
+    fallback_reason: str | None = None
 
 
 METHOD_NAMES = {
@@ -68,28 +69,43 @@ def record_capability(settings: Settings, protocol: Protocol) -> None:
     path = capability_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile("w", dir=path.parent, delete_on_close=False, encoding="utf8") as tmp:
-        json.dump(_configured(settings, protocol)._asdict(), tmp)
+        configured = _configured(settings, protocol)
+        json.dump(
+            {"protocol": configured.protocol, "response_format": configured.response_format}, tmp
+        )
         tmp.close()
         Path(tmp.name).replace(path)
 
 
 def select_capability(settings: Settings) -> Capability:
-    """Resolve once per investigation. Never mix an unverified override into auto."""
+    """Resolve protocol and retain a stable reason whenever auto chooses single pass."""
     off = _configured(settings, "off")
-    if settings.agent_max_requests == 1 or not settings.agent_max_crops:
+    if settings.agent_protocol == "off":
         return off
-    if settings.agent_protocol != "auto":
-        return _configured(settings, settings.agent_protocol)
+    if settings.agent_max_requests < 2:
+        return Capability("off", off.response_format, "insufficient_request_budget")
+    if settings.agent_protocol in ("structured", "native"):
+        try:
+            verified = json.loads(capability_path(settings).read_text(encoding="utf8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return Capability("off", off.response_format, "capability_record_missing_or_invalid")
+        configured = _configured(settings, settings.agent_protocol)
+        if not isinstance(verified, dict) or verified != {
+            "protocol": configured.protocol,
+            "response_format": configured.response_format,
+        }:
+            return Capability("off", off.response_format, "capability_record_mismatch")
+        return configured
     try:
         verified = json.loads(capability_path(settings).read_text(encoding="utf8"))
-    except (OSError, ValueError):
-        return off
+    except (OSError, UnicodeDecodeError, ValueError):
+        return Capability("off", off.response_format, "capability_record_missing_or_invalid")
     if not isinstance(verified, dict) or verified.keys() != {"protocol", "response_format"}:
-        return off
+        return Capability("off", off.response_format, "capability_record_invalid")
     fmt = verified["response_format"]
     if verified["protocol"] == "structured" and fmt == settings.qwen_response_format:
         return Capability("structured", fmt)
     if verified["protocol"] == "native" and fmt in get_args(NativeFormat):
         if settings.agent_native_format in (None, fmt):
             return Capability("native", fmt)
-    return off
+    return Capability("off", off.response_format, "capability_record_mismatch")
