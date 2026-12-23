@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     agent_capability_dir: Path = Path(".agent-capabilities")
     qwen_response_format: Literal["json_schema", "json_object"] = "json_schema"
     qwen_timeout_seconds: float = Field(default=120, gt=0, allow_inf_nan=False)
+    analysis_timeout_seconds: float = Field(default=120, gt=0, allow_inf_nan=False)
     qwen_max_tokens: int = Field(default=8192, gt=0)
     qwen_max_pixels: int = Field(default=8_388_608, ge=65_536, le=16_777_216)
     qwen_reasoning_effort: Literal["none", "low", "medium", "xhigh"] | None = None
