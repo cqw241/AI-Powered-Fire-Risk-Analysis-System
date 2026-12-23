@@ -12,6 +12,7 @@ from fire_safety.image import PreparedImage, bbox_to_pixels
 from fire_safety.models import (
     Exchange,
     InvalidModelOutputError,
+    ModelConfigurationError,
     ModelError,
     ModelRequestError,
     Turn,
@@ -89,7 +90,15 @@ async def execute(
 async def investigate(
     image: PreparedImage, settings: Settings, catalog: RuleCatalog, run: Run
 ) -> Investigation:
-    protocol, response_format = select_capability(settings)
+    capability = select_capability(settings)
+    protocol, response_format = capability[:2]
+    run.requested_protocol = settings.agent_protocol
+    run.fallback_reason = capability.fallback_reason
+    if settings.agent_protocol in ("structured", "native") and capability.fallback_reason:
+        reason = capability.fallback_reason
+        raise ModelConfigurationError(
+            "复核协议配置无效，已停止分析。", reason=reason
+        )
     if protocol == "native":
         settings = settings.model_copy(update={"agent_native_format": response_format})
     run.protocol = protocol

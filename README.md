@@ -45,7 +45,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 原图足够时，模型可以直接提交调查结果。箱门附近的细节看不清时，模型可以请求裁剪局部，查看后决定继续调查、提交结果或建议补拍。
 
-默认 `AGENT_PROTOCOL=auto` 读取本机验证记录。没有匹配记录时只分析原图。要启用复核，可按[端点探针](docs/开发规范.md#端点探针)验证一种协议和输出格式组合。探针使用合成图，可能产生费用。
+默认 `AGENT_PROTOCOL=auto` 读取本机验证记录。没有匹配记录、记录失效或预算不足两次请求时，会明确记录降级原因并只分析原图。显式设置 `structured` 或 `native` 也要求先有匹配的成功探针记录，否则分析会报配置错误。按[端点探针](docs/开发规范.md#端点探针)验证协议和输出格式组合。探针使用合成图，可能产生费用。
 
 已了解端点能力时也可以直接在 `.env` 中指定组合。例如，以下配置在提供原生工具时通过提示词传入报告格式，由应用严格校验返回的 JSON。
 
@@ -66,7 +66,7 @@ AGENT_NATIVE_FORMAT=prompt
 | `QWEN_RESPONSE_FORMAT` | 基础输出格式，默认 `json_schema`，可选 `json_object` |
 | `AGENT_PROTOCOL` | 默认 `auto`，可选 `native`（原生工具）、`structured`（结构化裁剪请求）或 `off`（仅原图） |
 | `AGENT_NATIVE_FORMAT` | 仅用于提供原生工具的轮次。可选 `prompt`、`json_object` 或 `json_schema`。未设置时，自动模式读取已验证的格式，显式原生模式使用基础格式 |
-| `AGENT_MAX_REQUESTS`、`AGENT_MAX_CROPS` | 每图请求上限（含提交报告）与累计裁剪上限，默认各 4。设为 1 次请求或 0 张裁剪时关闭复核 |
+| `AGENT_MAX_REQUESTS`、`AGENT_MAX_CROPS` | 每图请求上限（含分类）与累计裁剪上限，默认各 4。多阶段至少需要 2 次请求。`MAX_CROPS=0` 仍执行开放调查和专业分类，但不允许裁剪 |
 | `AGENT_CAPABILITY_DIR` | 协议验证记录默认存放在项目根目录的 `.agent-capabilities/` |
 | `QWEN_TIMEOUT_SECONDS`、`QWEN_MAX_TOKENS` | 默认 120 秒、8192 个输出 token |
 | `QWEN_MAX_PIXELS` | 默认 8388608，适用于 DashScope 和 vLLM |

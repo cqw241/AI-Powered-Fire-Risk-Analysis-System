@@ -3,8 +3,10 @@
 import argparse
 import asyncio
 import re
+import tempfile
 import unicodedata
 from io import BytesIO
+from pathlib import Path
 from typing import get_args
 
 from PIL import Image, ImageDraw
@@ -28,14 +30,18 @@ def describes_red_circle(summary: str) -> bool:
 
 async def main(protocol: Protocol, native_format: NativeFormat | None = None) -> None:
     base = get_settings()
+    probe_dir = tempfile.TemporaryDirectory(prefix="fire-agent-probe-")
     settings = base.model_copy(
         update={
             "agent_protocol": protocol,
             "agent_native_format": native_format or base.agent_native_format,
             "agent_max_requests": 4,
             "agent_max_crops": 2,
+            "agent_capability_dir": Path(probe_dir.name),
         }
     )
+    # The probe is the operation that earns this local verification record.
+    record_capability(settings, protocol)
     image = Image.new("RGB", (640, 320), "white")
     draw = ImageDraw.Draw(image)
     draw.rectangle((45, 45, 275, 275), fill="blue")
@@ -68,8 +74,12 @@ async def main(protocol: Protocol, native_format: NativeFormat | None = None) ->
         or run.finish_reason != "stop"
     ):
         raise SystemExit("复核协议未通过，未更新本地能力记录。")
-    record_capability(settings, protocol)
+    verified_settings = base.model_copy(
+        update={"agent_native_format": settings.agent_native_format}
+    )
+    record_capability(verified_settings, protocol)
     print(f"已验证并记录 {protocol} + {fmt}。")
+    probe_dir.cleanup()
 
 
 if __name__ == "__main__":

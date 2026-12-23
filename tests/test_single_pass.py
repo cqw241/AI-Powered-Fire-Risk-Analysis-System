@@ -14,6 +14,7 @@ from openai import BadRequestError
 from fire_safety import PROJECT_ROOT, models, pipeline, ui
 from fire_safety.events import Run
 from fire_safety.pipeline import analyze
+from fire_safety.providers import record_capability
 from fire_safety.risk_packs import RuleDataError, load_risk_pack_catalog
 from fire_safety.schemas import AnalysisResult, Investigation
 
@@ -54,7 +55,7 @@ def install(monkeypatch, completions):
 
 @pytest.mark.parametrize("provider", ["dashscope", "llamacpp", "vllm"])
 def test_open_investigation_then_classification_provider_and_snapshot(
-    monkeypatch, provider, visual
+    monkeypatch, provider, visual, tmp_path
 ):
     schema = read("schemas/single_pass.schema.json")
     assert schema == Investigation.model_json_schema()
@@ -80,8 +81,13 @@ def test_open_investigation_then_classification_provider_and_snapshot(
     )
     install(monkeypatch, completions)
     settings = configured_settings().model_copy(
-        update={"qwen_provider": provider, "agent_protocol": "structured"}
+        update={
+            "qwen_provider": provider,
+            "agent_protocol": "structured",
+            "agent_capability_dir": tmp_path,
+        }
     )
+    record_capability(settings, "structured")
     catalog = load_risk_pack_catalog().model_copy(deep=True)
     runs = []
     for definition in ("仅第一版目录", "仅第二版目录"):
@@ -319,7 +325,10 @@ def test_drawing_failure_and_redacted_trace(tmp_path, monkeypatch, visual):
             ]
         ),
     )
-    settings = configured_settings().model_copy(update={"agent_protocol": "structured"})
+    settings = configured_settings().model_copy(
+        update={"agent_protocol": "structured", "agent_capability_dir": tmp_path}
+    )
+    record_capability(settings, "structured")
     settings.call_log_path = tmp_path / "calls.jsonl"
     image = tmp_path / "private.png"
     image.write_bytes(prepared_image().image_bytes)
