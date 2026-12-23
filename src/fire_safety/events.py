@@ -39,6 +39,8 @@ class Run:
     protocol: str = "off"
     requested_protocol: str = "auto"
     fallback_reason: str | None = None
+    idempotency_key_sha256: str | None = None
+    idempotency_reused: bool = False
     attempts: list[dict] = field(default_factory=list)
     tools: list[ToolResult] = field(default_factory=list)
     review_error: str | None = None
@@ -86,6 +88,8 @@ class Run:
             "requested_protocol": self.requested_protocol,
             "selected_protocol": self.protocol,
             "fallback_reason": self.fallback_reason,
+            "idempotency_key_sha256": self.idempotency_key_sha256,
+            "idempotency_reused": self.idempotency_reused,
             "phases": [attempt.get("phase") for attempt in self.attempts],
             "attempts": self.attempts,
             "tools": [t.model_dump() for t in self.tools],

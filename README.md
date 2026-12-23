@@ -54,7 +54,7 @@ AGENT_PROTOCOL=native
 AGENT_NATIVE_FORMAT=prompt
 ```
 
-每次分析默认最多请求 4 次、累计裁剪 4 张，所有请求共享 120 秒和 8192 个输出 token。流程先进行开放调查，完成后再用一次专业复核请求关联问题代码并补充有证据的遗漏发现。问题代码目录只进入专业复核请求，不限制开放调查。分类请求也计入请求和 token 预算。每轮会重新发送原图和已有局部图，输入用量随之增加。分类失败时保留开放调查结果，并在运行记录中写入 `review_error`。
+每次分析默认最多请求 4 次、累计裁剪 4 张，所有阶段共享 `ANALYSIS_TIMEOUT_SECONDS=120` 总预算和 8192 个输出 token。流程先进行开放调查，完成后再用一次专业复核请求关联问题代码并补充有证据的遗漏发现。问题代码目录只进入专业复核请求，不限制开放调查。分类请求也计入请求和 token 预算。每轮会重新发送原图和已有局部图，输入用量随之增加。分类失败时保留开放调查结果，并在运行记录中写入 `review_error`。
 
 ## 配置参考
 
@@ -68,7 +68,8 @@ AGENT_NATIVE_FORMAT=prompt
 | `AGENT_NATIVE_FORMAT` | 仅用于提供原生工具的轮次。可选 `prompt`、`json_object` 或 `json_schema`。未设置时，自动模式读取已验证的格式，显式原生模式使用基础格式 |
 | `AGENT_MAX_REQUESTS`、`AGENT_MAX_CROPS` | 每图请求上限（含分类）与累计裁剪上限，默认各 4。多阶段至少需要 2 次请求。`MAX_CROPS=0` 仍执行开放调查和专业分类，但不允许裁剪 |
 | `AGENT_CAPABILITY_DIR` | 协议验证记录默认存放在项目根目录的 `.agent-capabilities/` |
-| `QWEN_TIMEOUT_SECONDS`、`QWEN_MAX_TOKENS` | 默认 120 秒、8192 个输出 token |
+| `ANALYSIS_TIMEOUT_SECONDS` | 单图端到端总预算，默认 120 秒，覆盖准备、全部模型阶段和后处理 |
+| `QWEN_TIMEOUT_SECONDS`、`QWEN_MAX_TOKENS` | 单次模型请求上限默认 120 秒、8192 个输出 token，实际请求受单图剩余总预算限制 |
 | `QWEN_MAX_PIXELS` | 默认 8388608，适用于 DashScope 和 vLLM |
 | `QWEN_REASONING_EFFORT` | 可选 `none`、`low`、`medium`、`xhigh`，未设置时由服务端决定 |
 | `QWEN_TEMPERATURE` | 取值 0–2，未设置时由服务端决定 |

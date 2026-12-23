@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
+from time import perf_counter
 from typing import TypeAlias
 
 from pydantic import ValidationError
@@ -34,6 +37,20 @@ from fire_safety.settings import Settings, get_settings
 from fire_safety.timing import POST_MODEL_STAGE, stage
 
 ImageSource: TypeAlias = PreparedImage | bytes | bytearray | str | Path
+_IDEMPOTENCY_LIMIT = 128
+_IDEMPOTENCY_LOCK = Lock()
+_IDEMPOTENCY: OrderedDict[str, asyncio.Task[AnalysisResult]] = OrderedDict()
+
+
+def _trim_idempotency() -> None:
+    with _IDEMPOTENCY_LOCK:
+        while len(_IDEMPOTENCY) > _IDEMPOTENCY_LIMIT:
+            completed_key = next(
+                (key for key, value in _IDEMPOTENCY.items() if value.done()), None
+            )
+            if completed_key is None:
+                return
+            _IDEMPOTENCY.pop(completed_key)
 
 
 async def analyze(
@@ -42,15 +59,81 @@ async def analyze(
     rule_catalog: RuleCatalog | None = None,
     settings: Settings | None = None,
     run: Run | None = None,
+    idempotency_key: str | None = None,
 ) -> AnalysisResult:
     """Own the lifecycle, including preflight failures and cooperative cancellation."""
+    settings = settings or get_settings()
     run = run or Run()
+    if idempotency_key is not None:
+        if not idempotency_key.strip():
+            return _error("request", "invalid_idempotency_key", "请求标识不能为空。")
+        source_digest = await _source_digest(image)
+        config_digest = settings.model_dump_json(exclude={"qwen_api_key"})
+        secret = settings.qwen_api_key.get_secret_value() if settings.qwen_api_key else ""
+        catalog_digest = (
+            sha256(rule_catalog.model_dump_json().encode()).hexdigest() if rule_catalog else ""
+        )
+        cache_material = (
+            f"{idempotency_key}\0{source_digest}\0{config_digest}\0{secret}\0{catalog_digest}"
+        )
+        cache_key = sha256(cache_material.encode()).hexdigest()
+        with _IDEMPOTENCY_LOCK:
+            task = _IDEMPOTENCY.get(cache_key)
+            if task is None:
+                task = asyncio.create_task(
+                    _analyze_once(image, settings, run, rule_catalog, idempotency_key)
+                )
+                _IDEMPOTENCY[cache_key] = task
+                task.add_done_callback(lambda _: _trim_idempotency())
+            else:
+                _IDEMPOTENCY.move_to_end(cache_key)
+        result = await asyncio.shield(task)
+        _trim_idempotency()
+        if run.run_id != result.run_id:
+            run.idempotency_key_sha256 = sha256(idempotency_key.encode()).hexdigest()
+            run.idempotency_reused = True
+            run.failure = result.failure
+            run.emit("terminal", "idempotent_replay")
+        return result.model_copy(deep=True)
+    return await _analyze_once(image, settings, run, rule_catalog, None)
+
+
+async def _source_digest(image: ImageSource) -> str:
+    if isinstance(image, PreparedImage):
+        return sha256(image.image_bytes).hexdigest()
+    if isinstance(image, (bytes, bytearray)):
+        return sha256(image).hexdigest()
+    try:
+        return await asyncio.to_thread(lambda: sha256(Path(image).read_bytes()).hexdigest())
+    except OSError:
+        return sha256(str(image).encode()).hexdigest()
+
+
+async def _analyze_once(image, settings, run, rule_catalog, idempotency_key):
+    run.idempotency_key_sha256 = (
+        sha256(idempotency_key.encode()).hexdigest() if idempotency_key else None
+    )
     run.emit("preparing")
     try:
-        result = await _investigate(image, rule_catalog, settings, run)
+        budget = settings.analysis_timeout_seconds
+        remaining = budget - (perf_counter() - run.started)
+        if remaining <= 0:
+            raise TimeoutError
+        effective_settings = settings.model_copy(
+            update={"qwen_timeout_seconds": min(settings.qwen_timeout_seconds, remaining)}
+        )
+        async with asyncio.timeout(remaining):
+            result = await _investigate(image, rule_catalog, effective_settings, run)
+        if perf_counter() - run.started >= budget or run.review_error in {
+            "timeout",
+            "classification_timeout",
+        }:
+            raise TimeoutError
     except asyncio.CancelledError:
         run.emit("terminal", "cancelled")
         raise
+    except TimeoutError:
+        result = _error("request", "timeout", "单图分析超过总时间预算。", True)
     except ImageProcessingError as exc:
         result = _error("image", exc.reason, str(exc))
     except RuleDataError:
@@ -101,7 +184,7 @@ async def _investigate(
             prepared = image
         else:
             with stage("图片预处理"):
-                prepared = prepare_image(image, settings)
+                prepared = await asyncio.to_thread(prepare_image, image, settings)
         run.prepared = prepared
         run.view = OriginalView(
             source_image_id=sha256(prepared.image_bytes).hexdigest(),

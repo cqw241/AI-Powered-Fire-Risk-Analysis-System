@@ -210,6 +210,10 @@ def test_failed_review_preserves_first_pass(monkeypatch, turn, failure):
         assert len(calls) == 3 and result.findings and not result.review_error
         assert result.findings[0].rules.suggested_issue_codes == []
         return
+    if failure == "timeout":
+        assert len(calls) == 2 and result.status == "failed"
+        assert result.failure.reason == "timeout" and not result.findings
+        return
     assert len(calls) == 2 and result.findings and result.review_error
     assert not result.findings[0].rules.suggested_issue_codes
     assert "XFF-60-1-4" not in render_result_html(result)
